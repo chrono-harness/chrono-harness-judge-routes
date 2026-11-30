@@ -83,3 +83,5 @@ Registration readiness uses `chrono-judge-routes check-unit-assignments-v1`. It 
 对新任务使用已登记的工作树。普通关联工作树满 23 小时可复用，超过 24 小时可在维护中回收。处置前会保全源码和 Git 改动。工作树操作记录以一天为保留窗口。检查结束、结果已交接且缓存成功处置后，首份检查报告和这一代的最终处置收据也会在后续的到期维护中释放。处置中的原件继续保管。
 
 新建执行计划使用 `chrono-execution-plan/v2`。计划的超时声明、操作上限和工具观察在 0 至 9007199254740991 内沿用 JSON 整数，较大的 u64 以无前导零的十进制字符串传输。计划身份对去掉 `identity` 的完整线格式做 JCS 和 SHA-256。读取器可验证安全范围内的 v1 计划。v1 的大超时可能已经舍入，需要从原始声明重建计划及相应回执。调度策略修改先验原身份，再按 v2 签发。
+
+新功能或公开行为变化在实现 PR 中同步更新对应条款及验收依据。可按稳定 ID 查阅依赖及已登记的版本记录。[本产品规范](spec/catalog.json) · [版本与发布规范](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/versions.md)

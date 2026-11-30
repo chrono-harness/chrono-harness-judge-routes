@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "repository": "chrono-harness/chrono-harness-judge-routes",
+  "requirements": [
+    {
+      "id": "judge-routes/scenario-014",
+      "title": "重复操作",
+      "requires": [
+        "judge-routes/issue-27",
+        "judge-projects/issue-22"
+      ],
+      "text": "| 同 operation 注册两种入口 | E_ROUTE_AMBIGUOUS |\n",
+      "origin": [
+        1129,
+        1129
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27",
+        "https://github.com/chrono-harness/chrono-harness-judge-projects/issues/22",
+        "https://github.com/chrono-harness/chrono-harness-example/actions/runs/45379336826/artifacts/14912487772",
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27#issuecomment-7129507671"
+      ]
+    },
+    {
+      "id": "judge-routes/scenario-015",
+      "title": "绕过／缺操作证据",
+      "requires": [
+        "judge-routes/issue-27",
+        "judge-projects/issue-22"
+      ],
+      "text": "| 绕开受治理入口、缺少绑定报告 | E_ROUTE_MISSING / E_EVIDENCE_UNRESOLVED |\n",
+      "origin": [
+        1130,
+        1130
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27",
+        "https://github.com/chrono-harness/chrono-harness-judge-projects/issues/22",
+        "https://github.com/chrono-harness/chrono-harness-example/actions/runs/45379336826/artifacts/14912487772",
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27#issuecomment-7129507671",
+        "https://github.com/chrono-harness/chrono-harness-judge-projects/issues/24#issuecomment-7129462218"
+      ]
+    },
+    {
+      "id": "judge-routes/section-verus-receipt",
+      "title": "验证回执准入",
+      "requires": [],
+      "text": "证明操作通过 action／Method 的可选 `output_contract` 明确登记 Verus 版本和完整 commit，\n不按工具名、操作名或语言猜测。合同字段须非空；只变更合同也必须进入两端 DELTA 比较及真实计划身份。\nroutes 在核过同一原回执、原 stdout 字节摘要和完整执行身份后，一次解码其类型化 Verus 报告，\n由同源 Verus 准入：原进程退出 0 且无进程失败，参数严格为登记的完整验证／编译形状，\n报告版本／commit 精确匹配、success 为真、两类错误标记为假、errors 为零、verified 大于零，且验证整个 crate。\n缺失／错型报告、过滤参数、额外参数、输出与 dep-info 路径不符均失败；普通操作不解析业务 stdout。\n本地执行和离线 collection 共用这项判断。此合同不单独证明源码／dep-info 绑定、编译器正确性或完整输入。\n",
+      "origin": [
+        1455,
+        1461
+      ]
+    },
+    {
+      "id": "judge-routes/issue-27",
+      "title": "将唯一 operation 的绑定和回执核验到独立宿主调用",
+      "requires": [
+        "judge-registration/issue-45",
+        "runner/section-4",
+        "judge-mixed/section-8",
+        "judge-projects/section-11"
+      ],
+      "text": "将唯一 operation 的绑定和回执核验到独立宿主调用",
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27",
+        "https://github.com/chrono-harness/chrono-harness-main/issues/15#issuecomment-7216802916"
+      ]
+    }
+  ],
+  "deliveries": []
+}
