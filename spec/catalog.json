@@ -65,7 +65,27 @@
         "错型或缺失报告、过滤验证目标、多余参数、输出或 dep-info 路径不符均失败。普通操作不解析证明输出。改变合同也改变计划身份。"
       ],
       "requires": []
+    },
+    {
+      "id": "judge-routes/linux-arm64-release",
+      "title": "原生 Linux ARM64 发行",
+      "requires": [],
+      "text": "每个版本在 Linux ARM64 编译并执行原生发行检查。发行资产 chrono-judge-routes-linux-aarch64 的 SHA-256 载于同一版 SHA256SUMS。",
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/100"
+      ]
     }
   ],
-  "deliveries": []
+  "deliveries": [
+    {
+      "requirement": "judge-routes/linux-arm64-release",
+      "tag": "v0.1.11",
+      "change": "added",
+      "state": "ready",
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/100",
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/actions/runs/46471913154"
+      ]
+    }
+  ]
 }
