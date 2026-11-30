@@ -2,6 +2,9 @@ name: Release chrono-judge-routes
 on:
   push:
     tags: ['v*']
+  pull_request:
+    branches: [dev]
+    paths: ['.github/workflows/release.yml']
 permissions:
   contents: read
 jobs:
@@ -15,6 +18,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify release branch
+        if: github.event_name == 'push'
         id: tag
         shell: bash
         run: |
@@ -37,16 +41,30 @@ jobs:
             platform: macos-aarch64
           - runner: ubuntu-24.04
             platform: linux-x86_64
+          - runner: ubuntu-24.04-arm
+            platform: linux-aarch64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78
+        if: matrix.platform != 'linux-aarch64'
         with:
           version: 2026.11.12
           cache: false
           install_args: http:chrono-harness http:chrono-judge-registration
+      - name: Install the pinned runtime source on Linux ARM64
+        if: matrix.platform == 'linux-aarch64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="$RUNNER_TEMP/release-tools"
+          cargo install --locked --root "$prefix" --git https://github.com/chrono-harness/chrono-harness-runner.git \
+            --rev 8f9907a4a2e478bc0538d2a4a608d25555aa6e74 chrono-harness
+          cargo install --locked --root "$prefix" --git https://github.com/chrono-harness/chrono-harness-judge-registration.git \
+            --rev 6aaa44197f152b6a8d3a8012a450548b211b3572 chrono-judge-registration
+          echo "$prefix/bin" >> "$GITHUB_PATH"
       - name: Build and exercise the release binary
         shell: bash
         env:
@@ -73,6 +91,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   publish:
+    if: github.event_name == 'push'
     needs: [source, build]
     runs-on: ubuntu-24.04
     permissions:
@@ -90,7 +109,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sha256sum chrono-judge-routes-macos-aarch64 chrono-judge-routes-linux-x86_64 > SHA256SUMS
+          sha256sum chrono-judge-routes-macos-aarch64 chrono-judge-routes-linux-x86_64 chrono-judge-routes-linux-aarch64 > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --generate-notes --prerelease="$PRERELEASE" \
-            chrono-judge-routes-macos-aarch64 chrono-judge-routes-linux-x86_64 SHA256SUMS
+            chrono-judge-routes-macos-aarch64 chrono-judge-routes-linux-x86_64 chrono-judge-routes-linux-aarch64 SHA256SUMS
