@@ -12,8 +12,6 @@
 本仓的 `check.sh` 通过宿主登记按 Git 变更选择 routes 单元。四个 Verus 操作各自产生原始 JSON、编译库和 dep-info，原生操作核对 Cargo 实际编译的声明、选择和比较源码，运行独立的消费者用例。CI 汇总读取同一候选的单元回执。操作排序复用 Verus 前驱判定及 Rust 有序映射的迭代和键比较契约。证明核对操作及其前驱原样保留、每步选出最小就绪键，以及拒绝时仍有一组操作无法排入顺序。登记判官提供退役和替代证据，runner 提供真实进程与编译输出检查。源码证明依赖集合键的比较契约。命令参数、文件路径、环境、序列化、哈希与有损 UTF-8 解码由原生适配层测试。
 
 
-[固定来源](https://github.com/ChronoAIProject/chrono-harness/tree/5f6892dfa2f73675a84e4ebdc3b06eb83b824d6e/crates/judge-routes)
-
 判官模式通过 PATH 调用宿主安装的 `chrono-judge-filemap impact-summary`。本仓 mise 配置固定了 FILEMAP v0.1.0-alpha.1 及两平台 SHA-256。FILEMAP 解码整个影响文档，routes 检查 schema 与本次变更的身份，再用受影响文件和测试生成执行计划。
 
 `chrono-judge-routes global-selection` 供输入组合工具选择全局测试。标准输入为一个 JSON 对象，`config` 是配置入口路径，`base` 和 `candidate` 各自按路径提供该端点的登记文档，`tests` 和 `retired_tests` 是 FILEMAP 给出的测试 ID 列表。输出是排序去重后的 JSON 数组，包含已登记的替代测试。共同退役须有已登记的下游判官负责。查询失败时返回 2，原因写入标准错误。这个查询只读取标准输入。
@@ -84,4 +82,4 @@ Registration readiness uses `chrono-judge-routes check-unit-assignments-v1`. It 
 
 新建执行计划使用 `chrono-execution-plan/v2`。计划的超时声明、操作上限和工具观察在 0 至 9007199254740991 内沿用 JSON 整数，较大的 u64 以无前导零的十进制字符串传输。计划身份对去掉 `identity` 的完整线格式做 JCS 和 SHA-256。读取器可验证安全范围内的 v1 计划。v1 的大超时可能已经舍入，需要从原始声明重建计划及相应回执。调度策略修改先验原身份，再按 v2 签发。
 
-新功能或公开行为变化在实现 PR 中同步更新对应条款及验收依据。可按稳定 ID 查阅依赖及已登记的版本记录。[本产品规范](spec/catalog.json) · [版本与发布规范](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/versions.md)
+在实现 PR 中更新本产品能力的行为、验收条件和前置依赖。可在组织入口运行 `python3 spec/query.py list judge-routes` 浏览本仓条款。[本产品规范](spec/catalog.json) · [SPEC 协议](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/graph.md)
