@@ -1,37 +1,34 @@
 {
-  "schema": 1,
+  "schema": 2,
   "repository": "chrono-harness/chrono-harness-judge-routes",
   "requirements": [
     {
-      "id": "judge-routes/scenario-014",
-      "title": "重复操作",
-      "requires": [
-        "judge-routes/issue-27",
-        "judge-projects/issue-22"
+      "id": "judge-routes/consumer-plan-binding",
+      "title": "将方法、计划和回执交付给独立宿主",
+      "behavior": "将操作 ID、所有者、工具和 argv 绑定到实际执行计划，独立宿主以这些字段核对运行回执。",
+      "acceptance": [
+        "同一 ID 有歧义、传入错误参数或与计划无关的回执时拒绝；正确回执可定位唯一登记入口。"
       ],
-      "text": "| 同 operation 注册两种入口 | E_ROUTE_AMBIGUOUS |\n",
-      "origin": [
-        1129,
-        1129
+      "requires": [
+        "judge-registration/snapshot-input-drift",
+        "runner/immutable-check",
+        "judge-mixed/mixed-policy-change",
+        "judge-projects/registered-script-plugins"
       ],
       "evidence": [
-        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27",
-        "https://github.com/chrono-harness/chrono-harness-judge-projects/issues/22",
-        "https://github.com/chrono-harness/chrono-harness-example/actions/runs/45379336826/artifacts/14912487772",
-        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27#issuecomment-7129507671"
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27"
       ]
     },
     {
-      "id": "judge-routes/scenario-015",
-      "title": "绕过／缺操作证据",
-      "requires": [
-        "judge-routes/issue-27",
-        "judge-projects/issue-22"
+      "id": "judge-routes/route-execution-evidence",
+      "title": "核对实际调用与登记路径",
+      "behavior": "受治理的构建、检查和脚本须沿登记方法执行，并保留与该操作和候选绑定的回执。",
+      "acceptance": [
+        "绕开必需入口时返回 E_ROUTE_MISSING。缺少绑定报告时返回 E_EVIDENCE_UNRESOLVED。"
       ],
-      "text": "| 绕开受治理入口、缺少绑定报告 | E_ROUTE_MISSING / E_EVIDENCE_UNRESOLVED |\n",
-      "origin": [
-        1130,
-        1130
+      "requires": [
+        "judge-routes/consumer-plan-binding",
+        "judge-projects/plugin-input-errors"
       ],
       "evidence": [
         "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27",
@@ -42,29 +39,32 @@
       ]
     },
     {
-      "id": "judge-routes/section-verus-receipt",
-      "title": "验证回执准入",
-      "requires": [],
-      "text": "证明操作通过 action／Method 的可选 `output_contract` 明确登记 Verus 版本和完整 commit，\n不按工具名、操作名或语言猜测。合同字段须非空；只变更合同也必须进入两端 DELTA 比较及真实计划身份。\nroutes 在核过同一原回执、原 stdout 字节摘要和完整执行身份后，一次解码其类型化 Verus 报告，\n由同源 Verus 准入：原进程退出 0 且无进程失败，参数严格为登记的完整验证／编译形状，\n报告版本／commit 精确匹配、success 为真、两类错误标记为假、errors 为零、verified 大于零，且验证整个 crate。\n缺失／错型报告、过滤参数、额外参数、输出与 dep-info 路径不符均失败；普通操作不解析业务 stdout。\n本地执行和离线 collection 共用这项判断。此合同不单独证明源码／dep-info 绑定、编译器正确性或完整输入。\n",
-      "origin": [
-        1455,
-        1461
+      "id": "judge-routes/unique-operation-method",
+      "title": "每项操作只选择一个方法",
+      "behavior": "按完整 operation ID 查找唯一登记的入口和参数。",
+      "acceptance": [
+        "同一 ID 绑定两种入口或不同参数时返回 E_ROUTE_AMBIGUOUS，无法形成可执行计划。"
+      ],
+      "requires": [
+        "judge-routes/consumer-plan-binding",
+        "judge-projects/plugin-input-errors"
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27",
+        "https://github.com/chrono-harness/chrono-harness-judge-projects/issues/22",
+        "https://github.com/chrono-harness/chrono-harness-example/actions/runs/45379336826/artifacts/14912487772",
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27#issuecomment-7129507671"
       ]
     },
     {
-      "id": "judge-routes/issue-27",
-      "title": "将唯一 operation 的绑定和回执核验到独立宿主调用",
-      "requires": [
-        "judge-registration/issue-45",
-        "runner/section-4",
-        "judge-mixed/section-8",
-        "judge-projects/section-11"
+      "id": "judge-routes/verus-receipt-admission",
+      "title": "验证证明操作的原始回执",
+      "behavior": "由方法的 output_contract 指定 Verus 版本及完整提交。对原进程、stdout 字节摘要、实际完整参数及报告联合判断。",
+      "acceptance": [
+        "退出 0、无进程失败、验证整个 crate，报告版本与提交相符，success 为真、错误标记均假、errors=0、verified>0 时可接纳。",
+        "错型或缺失报告、过滤验证目标、多余参数、输出或 dep-info 路径不符均失败。普通操作不解析证明输出。改变合同也改变计划身份。"
       ],
-      "text": "将唯一 operation 的绑定和回执核验到独立宿主调用",
-      "evidence": [
-        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/27",
-        "https://github.com/chrono-harness/chrono-harness-main/issues/15#issuecomment-7216802916"
-      ]
+      "requires": []
     },
     {
       "id": "judge-routes/linux-arm64-release",
