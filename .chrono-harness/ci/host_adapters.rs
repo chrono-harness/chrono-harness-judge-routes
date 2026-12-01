@@ -57,14 +57,25 @@ pub fn installed_config() -> (s: &'static str) {
     include_str!("../../.config/mise/conf.d/selected-chrono-harness.toml")
 }
 
+/// Bind the CI bootstrap to the existing host adapter operation.
+pub fn deployed_ci_installer() -> (source: &'static str) {
+    include_str!("install.sh")
+}
+
+pub fn ci_installer_digest_matches(digest: &String) -> (accepted: bool)
+    ensures accepted == (digest@ == "91c7914219fe431e0d4dde0314569ba742dd5c9c9504ddaaad60081475b21a5e"@),
+{
+    *digest == "91c7914219fe431e0d4dde0314569ba742dd5c9c9504ddaaad60081475b21a5e".to_string()
+}
+
 pub fn deployed_tool_installer() -> (source: &'static str) {
     include_str!("../install-tools.sh")
 }
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "0a79a172801d92e96212034f0accaf3b4af3e4ec0f056cb3250e267bd64ecc5e"@),
+    ensures accepted == (digest@ == "d935fa15e1040c22cdfd188a7aa1e7e0bb2ed733098b60ffd68c7630768a0788"@),
 {
-    *digest == "0a79a172801d92e96212034f0accaf3b4af3e4ec0f056cb3250e267bd64ecc5e".to_string()
+    *digest == "d935fa15e1040c22cdfd188a7aa1e7e0bb2ed733098b60ffd68c7630768a0788".to_string()
 }
 
 /// Both deployed files are inputs to this proof compilation and its native test.
@@ -94,6 +105,16 @@ pub fn roadmap_matches(script: &String, workflow: &String) -> (accepted: bool)
 mod native {
     use super::*;
     use serde_yaml::Value;
+
+    #[test]
+    fn deployed_ci_installer_matches_its_reviewed_component_bindings() {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(deployed_ci_installer().as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert!(ci_installer_digest_matches(&digest));
+    }
 
     #[test]
     fn deployed_tool_installer_matches_the_selected_template() {
