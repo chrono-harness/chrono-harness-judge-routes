@@ -38,13 +38,31 @@ unavailable)
     ;;
 esac
 
-if [ "${GITHUB_ACTIONS:-}" = true ]; then
+if [ "$hosted" = 1 ]; then
     export MISE_TRUSTED_CONFIG_PATHS="$PWD"
 fi
 set -- chrono-harness chrono-worktree chrono-diagnostics chrono-ci chrono-judge-ci chrono-judge-routes chrono-judge-registration chrono-judge-projects chrono-judge-filemap chrono-host-bootstrap verus
 mkdir -p .chrono-harness/bin
 for tool do
-    if ! executable=$("$manager" which "$tool" 2>/dev/null); then
+    if [ "$hosted" = 1 ] && [ "$tool" != verus ]; then
+        case $tool in
+            chrono-harness) executable=${CHRONO_CI_HARNESS_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-worktree) executable=${CHRONO_CI_WORKTREE_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-diagnostics) executable=${CHRONO_CI_DIAGNOSTICS_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-ci) executable=${CHRONO_CI_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-judge-ci) executable=${CHRONO_CI_JUDGE_CI_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-judge-routes) executable=${CHRONO_CI_JUDGE_ROUTES_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-judge-registration) executable=${CHRONO_CI_JUDGE_REGISTRATION_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-judge-projects) executable=${CHRONO_CI_JUDGE_PROJECTS_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-judge-filemap) executable=${CHRONO_CI_JUDGE_FILEMAP_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-host-bootstrap) executable=${CHRONO_CI_HOST_BOOTSTRAP_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            *) echo "Missing fixed installation binding for $tool" >&2; exit 1 ;;
+        esac
+        case $executable in
+            "$RUNNER_TEMP"/chrono-component.*/"$tool") test -x "$executable" ;;
+            *) echo "Invalid verified executable path for $tool" >&2; exit 1 ;;
+        esac
+    elif ! executable=$("$manager" which "$tool" 2>/dev/null); then
         "$manager" install "http:$tool"
         executable=$("$manager" which "$tool")
     fi
