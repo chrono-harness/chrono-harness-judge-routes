@@ -70,9 +70,13 @@
       "id": "judge-routes/linux-arm64-release",
       "title": "原生 Linux ARM64 发行",
       "requires": [],
-      "text": "每个版本在 Linux ARM64 编译并执行原生发行检查。发行资产 chrono-judge-routes-linux-aarch64 的 SHA-256 载于同一版 SHA256SUMS。",
       "evidence": [
         "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/100"
+      ],
+      "behavior": "每个版本在原生 Linux ARM64 环境编译并运行发行检查，发布 chrono-judge-routes-linux-aarch64 和同版 SHA256SUMS。",
+      "acceptance": [
+        "发行工作流的 Linux ARM64 作业成功运行原生发行检查。",
+        "下载该版 chrono-judge-routes-linux-aarch64，计算的 SHA-256 与同版 SHA256SUMS 中的记录相同。"
       ]
     }
   ],
@@ -83,6 +87,17 @@
       "change": "added",
       "state": "ready",
       "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/100",
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/actions/runs/46471913154"
+      ]
+    },
+    {
+      "requirement": "judge-routes/linux-arm64-release",
+      "tag": "v0.1.12",
+      "change": "fixed",
+      "state": "ready",
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-main/pull/100",
         "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/100",
         "https://github.com/chrono-harness/chrono-harness-judge-routes/actions/runs/46471913154"
       ]
