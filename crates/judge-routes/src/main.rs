@@ -162,8 +162,11 @@ fn main() -> std::process::ExitCode {
         .unwrap_or_default();
     let query = match command(name, args.len() != 0) {
         Command::Version => {
-            println!("chrono-judge-routes {}", env!("CARGO_PKG_VERSION"));
-            return std::process::ExitCode::SUCCESS;
+            use std::io::Write;
+            let mut output = std::io::stdout().lock();
+            let result = writeln!(output, "chrono-judge-routes {}", env!("CARGO_PKG_VERSION"))
+                .and_then(|()| output.flush());
+            return report_result(result.map_err(|error| error.to_string()));
         }
         Command::Usage => {
             eprintln!("E_USAGE: {name} reads a single registration query from stdin");
@@ -212,6 +215,11 @@ fn main() -> std::process::ExitCode {
         Query::UnitDeclarations => write_reply(plan_query::unit_declarations(input), output),
         Query::CollectionPlan => write_reply(plan_query::collection_plan(input), output),
     };
+    report_result(result)
+}
+
+#[cfg(not(verus_keep_ghost))]
+fn report_result(result: Result<(), String>) -> std::process::ExitCode {
     match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {

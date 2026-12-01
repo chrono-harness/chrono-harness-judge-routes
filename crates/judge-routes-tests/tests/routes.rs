@@ -8,6 +8,43 @@ use std::{collections::BTreeMap, fs, os::unix::fs::symlink};
 
 const TOOL: &str = env!("CARGO_BIN_EXE_chrono-judge-routes-test-tool");
 
+#[test]
+fn version_query_writes_complete_version_to_stdout() {
+    let manifest: toml::Table = include_str!("../../judge-routes/Cargo.toml")
+        .parse()
+        .unwrap();
+    let version = manifest["package"]["version"].as_str().unwrap();
+    let output = std::process::Command::new(std::env::var_os("CHRONO_TEST_ROUTES").unwrap())
+        .arg("--version")
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        output.stdout,
+        format!("chrono-judge-routes {version}\n").as_bytes()
+    );
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
+fn version_query_reports_closed_stdout_without_panicking() {
+    use std::io::{self, pipe};
+    use std::process::{Command, Stdio};
+
+    let (reader, writer) = pipe().unwrap();
+    drop(reader);
+    let output = Command::new(std::env::var_os("CHRONO_TEST_ROUTES").unwrap())
+        .arg("--version")
+        .stdout(Stdio::from(writer))
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert_eq!(stderr, format!("{}\n", io::Error::from_raw_os_error(32)));
+}
+
 // Only registration interprets project definitions. Supply its public response
 // at the command boundary and assert both original documents reach it.
 fn registry_reply<'a>(
