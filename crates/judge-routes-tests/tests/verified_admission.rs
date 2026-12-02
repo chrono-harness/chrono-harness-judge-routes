@@ -225,6 +225,10 @@ fn consumers_receive_only_the_bound_operation_directory() {
         reveal_strlit("{operation_state}"); reveal_strlit("{operation_state}/literal");
         reveal_strlit("{base}"); reveal_strlit("{candidate}"); reveal_strlit("run-1");
         reveal_strlit("");
+        assert("run-1"@.len() != ""@.len());
+        assert("{operation_state}/literal"@.len() != "{operation_state}"@.len());
+        assert("{operation_state}/literal"@.len() != "{base}"@.len());
+        assert("{operation_state}/literal"@.len() != "{candidate}"@.len());
     }
     let path = library::plan_argument("{operation_state}", "base", "head", Some("run-1"));
     let literal = library::plan_argument("{operation_state}/literal", "base", "head", Some("run-1"));
