@@ -50,6 +50,29 @@ pub fn endpoint_argument<'a>(literal: &'a str, base: &'a str, candidate: &'a str
     else { literal }
 }
 
+/// A registered consumer receives the same run directory as its producer.
+/// The placeholder is a complete argument, never a substring substitution.
+pub fn plan_argument<'a>(literal: &'a str, base: &'a str, candidate: &'a str, directory: Option<&'a str>)
+    -> (expanded: Result<&'a str, &'static str>)
+    ensures
+        literal@ == "{operation_state}"@ ==> match directory {
+            Some(path) if path@.len() > 0 => expanded == Ok::<&str, &str>(path),
+            _ => expanded == Err::<&str, &str>("E_PLAN_BINDING: missing operation_state for registered argument"),
+        },
+        literal@ != "{operation_state}"@ ==> expanded matches Ok(text)
+            && text@ == (if literal@ == "{base}"@ { base@ }
+                else if literal@ == "{candidate}"@ { candidate@ } else { literal@ }),
+{
+    if <&str>::exec_eq(literal, "{operation_state}") {
+        match directory {
+            Some(path) if path.len() > 0 => Ok(path),
+            _ => Err("E_PLAN_BINDING: missing operation_state for registered argument"),
+        }
+    } else {
+        Ok(endpoint_argument(literal, base, candidate))
+    }
+}
+
 /// The runner's compiler protocol places its output argument at slot ten.
 pub fn compiler_output(argv: &[String]) -> (output: Option<&String>)
     ensures match output {
@@ -282,12 +305,13 @@ pub fn operation_state_path(report_path: &str, run: &Value) -> String {
 pub fn expand(argv: &[String], binding: &Value) -> Result<Vec<String>, String> {
     let base = binding["base"].as_str().unwrap_or("");
     let candidate = binding["candidate"].as_str().unwrap_or("");
+    let operation_state = binding["operation_state"].as_str();
     let args: Vec<String> = argv
         .iter()
-        .map(|arg| endpoint_argument(arg, base, candidate).to_owned())
-        .collect();
+        .map(|arg| plan_argument(arg, base, candidate, operation_state).map(str::to_owned))
+        .collect::<Result<_, _>>()?;
     let directory = compiler_directory(
-        binding["operation_state"].as_str(),
+        operation_state,
         compiler_output(&args).is_some_and(|arg| arg.starts_with("{operation_state}/")),
     );
     if let Some(directory) = directory {

@@ -220,6 +220,23 @@ fn original_coordinates_expand_only_complete_endpoint_arguments() {
 }
 
 #[cfg_attr(not(verus_keep_ghost), test)]
+fn consumers_receive_only_the_bound_operation_directory() {
+    proof {
+        reveal_strlit("{operation_state}"); reveal_strlit("{operation_state}/literal");
+        reveal_strlit("{base}"); reveal_strlit("{candidate}"); reveal_strlit("run-1");
+        reveal_strlit("");
+    }
+    let path = library::plan_argument("{operation_state}", "base", "head", Some("run-1"));
+    let literal = library::plan_argument("{operation_state}/literal", "base", "head", Some("run-1"));
+    let missing = library::plan_argument("{operation_state}", "base", "head", None);
+    let empty = library::plan_argument("{operation_state}", "base", "head", Some(""));
+    expect(path == Ok("run-1"));
+    expect(literal == Ok("{operation_state}/literal"));
+    expect(missing.is_err());
+    expect(empty.is_err());
+}
+
+#[cfg_attr(not(verus_keep_ghost), test)]
 fn plan_schema_keeps_v2_and_rejects_inexact_legacy_timeouts() {
     proof {
         reveal_strlit("chrono-execution-plan/v1");

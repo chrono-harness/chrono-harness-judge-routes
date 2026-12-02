@@ -1038,9 +1038,10 @@ fn scoped_preparation_binds_the_actual_tool_version_and_keeps_its_observation() 
     let host = tempfile::tempdir().unwrap();
     let mut query = json!({
         "graph":{"selected":["test:a"],"plans":{"test:a":plan::<serde_json::Value>(&["build"])},
-                 "methods":{"build":[method::<serde_json::Value>("build",vec!["{candidate}".into()])]},
+                 "methods":{"build":[method::<serde_json::Value>("build",vec!["{candidate}".into(),"{operation_state}".into()])]},
                  "execute":{"test:a":"build"}},
-        "binding":{"candidate":"fixed"}, "declarations":declarations(),
+        "binding":{"candidate":"fixed","run":"job-1"}, "declarations":declarations(),
+        "report_path":".chrono-harness/state/unit/check.json",
         "environment":{}, "reused":{}, "scheduling":null,
     });
     let prepare = |query: &serde_json::Value| {
@@ -1050,10 +1051,30 @@ fn scoped_preparation_binds_the_actual_tool_version_and_keeps_its_observation() 
         )
     };
     let first = prepare(&query).unwrap();
-    assert_eq!(first["operations"][0]["method"]["argv"], json!(["fixed"]));
+    assert_eq!(
+        first["operations"][0]["method"]["argv"],
+        json!(["fixed", first["binding"]["operation_state"]])
+    );
     assert_eq!(first["tools"]["routes-helper"]["version"]["exit_code"], 0);
     query["reused"] = first["tools"].clone();
     assert_eq!(prepare(&query).unwrap(), first);
+    query["binding"]["run"] = json!("job-2");
+    let next = prepare(&query).unwrap();
+    assert_ne!(first["identity"], next["identity"]);
+    assert_ne!(
+        first["binding"]["operation_state"],
+        next["binding"]["operation_state"]
+    );
+    assert_eq!(
+        next["operations"][0]["method"]["argv"][1],
+        next["binding"]["operation_state"]
+    );
+    let collection =
+        json!({"plan":next,"binding":query["binding"],"report_path":query["report_path"]});
+    let collected =
+        chrono_judge_routes::plan_query::check_scoped_plan(collection.to_string().as_bytes())
+            .unwrap();
+    assert_eq!(collected["plan"], next["identity"]);
     query["declarations"][0]["expected_version"] = json!("different tool version");
     assert!(prepare(&query).is_err());
 }
