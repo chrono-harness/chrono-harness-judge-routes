@@ -56,8 +56,8 @@ pub fn plan_argument<'a>(literal: &'a str, base: &'a str, candidate: &'a str, di
     -> (expanded: Result<&'a str, &'static str>)
     ensures
         literal@ == "{operation_state}"@ ==> match directory {
-            Some(path) if path@.len() > 0 => expanded == Ok::<&str, &str>(path),
-            _ => expanded == Err::<&str, &str>("E_PLAN_BINDING: missing operation_state for registered argument"),
+            Some(path) if path@ != ""@ => expanded matches Ok(bound) && bound@ == path@,
+            _ => expanded matches Err(message) && message@ == "E_PLAN_BINDING: missing operation_state for registered argument"@,
         },
         literal@ != "{operation_state}"@ ==> (expanded matches Ok(text)
             && text@ == (if literal@ == "{base}"@ { base@ }
@@ -65,7 +65,7 @@ pub fn plan_argument<'a>(literal: &'a str, base: &'a str, candidate: &'a str, di
 {
     if <&str>::exec_eq(literal, "{operation_state}") {
         match directory {
-            Some(path) if path.len() > 0 => Ok(path),
+            Some(path) if !<&str>::exec_eq(path, "") => Ok(path),
             _ => Err("E_PLAN_BINDING: missing operation_state for registered argument"),
         }
     } else {
