@@ -220,6 +220,27 @@ fn original_coordinates_expand_only_complete_endpoint_arguments() {
 }
 
 #[cfg_attr(not(verus_keep_ghost), test)]
+fn consumers_receive_only_the_bound_operation_directory() {
+    proof {
+        reveal_strlit("{operation_state}"); reveal_strlit("{operation_state}/literal");
+        reveal_strlit("{base}"); reveal_strlit("{candidate}"); reveal_strlit("run-1");
+        reveal_strlit("");
+        assert("run-1"@.len() != ""@.len());
+        assert("{operation_state}/literal"@.len() != "{operation_state}"@.len());
+        assert("{operation_state}/literal"@.len() != "{base}"@.len());
+        assert("{operation_state}/literal"@.len() != "{candidate}"@.len());
+    }
+    let path = library::plan_argument("{operation_state}", "base", "head", Some("run-1"));
+    let literal = library::plan_argument("{operation_state}/literal", "base", "head", Some("run-1"));
+    let missing = library::plan_argument("{operation_state}", "base", "head", None);
+    let empty = library::plan_argument("{operation_state}", "base", "head", Some(""));
+    expect(match path { Ok(value) => value.to_string() == "run-1".to_string(), Err(_) => false });
+    expect(match literal { Ok(value) => value.to_string() == "{operation_state}/literal".to_string(), Err(_) => false });
+    expect(missing.is_err());
+    expect(empty.is_err());
+}
+
+#[cfg_attr(not(verus_keep_ghost), test)]
 fn plan_schema_keeps_v2_and_rejects_inexact_legacy_timeouts() {
     proof {
         reveal_strlit("chrono-execution-plan/v1");
@@ -726,4 +747,43 @@ fn version_query_reports_closed_stdout_without_panicking() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert_eq!(stderr, format!("{}\n", io::Error::from_raw_os_error(32)));
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn scoped_consumers_share_the_directory_derived_from_the_original_report() {
+    use serde_json::json;
+    let report = ".chrono-harness/state/collection/check.json";
+    let graph = json!({
+        "selected":["test:spec"],
+        "plans":{"test:spec":{"operations":["observe"],"timeout_seconds":10,"output_limit_bytes":4096}},
+        "methods":{"observe":[{"owner":"script:spec","operation":"observe","tool":"observer",
+                               "argv":["--producer-directory","{operation_state}"]}]},
+        "execute":{"test:spec":"observe"}
+    });
+    let mut paths = Vec::new();
+    for run in ["first", "second"] {
+        let binding = json!({"run":run});
+        let input = json!({"graph":{"selected":[],"plans":{},"methods":{},"execute":{}},
+                           "report_path":report,"binding":binding,"declarations":{},
+                           "environment":{},"reused":{},"scheduling":null});
+        let host = tempfile::tempdir().unwrap();
+        let plan =
+            library::plan_query::prepare_scoped_plan(host.path(), input.to_string().as_bytes())
+                .unwrap();
+        let operations = json!({"graph":graph,"binding":plan["binding"]});
+        let result =
+            library::plan_query::scoped_operations(operations.to_string().as_bytes()).unwrap();
+        let expected = library::operation_state_path(report, &binding["run"]);
+        assert_eq!(
+            result["operations"][0]["method"]["argv"],
+            json!(["--producer-directory", expected])
+        );
+        let collection = json!({"plan":plan,"binding":binding,"report_path":report});
+        let collected =
+            library::plan_query::check_scoped_plan(collection.to_string().as_bytes()).unwrap();
+        assert_eq!(collected["plan"], plan["identity"]);
+        paths.push(expected);
+    }
+    assert_ne!(paths[0], paths[1]);
 }
