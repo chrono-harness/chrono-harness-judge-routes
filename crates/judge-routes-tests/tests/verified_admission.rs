@@ -230,8 +230,8 @@ fn consumers_receive_only_the_bound_operation_directory() {
     let literal = library::plan_argument("{operation_state}/literal", "base", "head", Some("run-1"));
     let missing = library::plan_argument("{operation_state}", "base", "head", None);
     let empty = library::plan_argument("{operation_state}", "base", "head", Some(""));
-    expect(path == Ok("run-1"));
-    expect(literal == Ok("{operation_state}/literal"));
+    expect(match path { Ok(value) => value.to_string() == "run-1".to_string(), Err(_) => false });
+    expect(match literal { Ok(value) => value.to_string() == "{operation_state}/literal".to_string(), Err(_) => false });
     expect(missing.is_err());
     expect(empty.is_err());
 }
