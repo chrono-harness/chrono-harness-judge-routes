@@ -59,9 +59,9 @@ pub fn plan_argument<'a>(literal: &'a str, base: &'a str, candidate: &'a str, di
             Some(path) if path@.len() > 0 => expanded == Ok::<&str, &str>(path),
             _ => expanded == Err::<&str, &str>("E_PLAN_BINDING: missing operation_state for registered argument"),
         },
-        literal@ != "{operation_state}"@ ==> expanded matches Ok(text)
+        literal@ != "{operation_state}"@ ==> (expanded matches Ok(text)
             && text@ == (if literal@ == "{base}"@ { base@ }
-                else if literal@ == "{candidate}"@ { candidate@ } else { literal@ }),
+                else if literal@ == "{candidate}"@ { candidate@ } else { literal@ })),
 {
     if <&str>::exec_eq(literal, "{operation_state}") {
         match directory {
