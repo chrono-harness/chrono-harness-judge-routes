@@ -744,3 +744,42 @@ fn version_query_reports_closed_stdout_without_panicking() {
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert_eq!(stderr, format!("{}\n", io::Error::from_raw_os_error(32)));
 }
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn scoped_consumers_share_the_directory_derived_from_the_original_report() {
+    use serde_json::json;
+    let report = ".chrono-harness/state/collection/check.json";
+    let graph = json!({
+        "selected":["test:spec"],
+        "plans":{"test:spec":{"operations":["observe"],"timeout_seconds":10,"output_limit_bytes":4096}},
+        "methods":{"observe":[{"owner":"script:spec","operation":"observe","tool":"observer",
+                               "argv":["--producer-directory","{operation_state}"]}]},
+        "execute":{"test:spec":"observe"}
+    });
+    let mut paths = Vec::new();
+    for run in ["first", "second"] {
+        let binding = json!({"run":run});
+        let input = json!({"graph":{"selected":[],"plans":{},"methods":{},"execute":{}},
+                           "report_path":report,"binding":binding,"declarations":{},
+                           "environment":{},"reused":{},"scheduling":null});
+        let host = tempfile::tempdir().unwrap();
+        let plan =
+            library::plan_query::prepare_scoped_plan(host.path(), input.to_string().as_bytes())
+                .unwrap();
+        let operations = json!({"graph":graph,"binding":plan["binding"]});
+        let result =
+            library::plan_query::scoped_operations(operations.to_string().as_bytes()).unwrap();
+        let expected = library::operation_state_path(report, &binding["run"]);
+        assert_eq!(
+            result["operations"][0]["method"]["argv"],
+            json!(["--producer-directory", expected])
+        );
+        let collection = json!({"plan":plan,"binding":binding,"report_path":report});
+        let collected =
+            library::plan_query::check_scoped_plan(collection.to_string().as_bytes()).unwrap();
+        assert_eq!(collected["plan"], plan["identity"]);
+        paths.push(expected);
+    }
+    assert_ne!(paths[0], paths[1]);
+}
