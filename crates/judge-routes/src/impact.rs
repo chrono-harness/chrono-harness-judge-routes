@@ -4,6 +4,14 @@ use verus_builtin_macros::verus;
 use vstd::prelude::*;
 
 verus! {
+/// An immediate consumer needs the Routes copy precisely when no identical
+/// impact-producing predecessor is also declared by that consumer.
+pub fn forward_impact_edge(depends_on_routes: bool, receives_directly: bool) -> (forward: bool)
+    ensures forward == (depends_on_routes && !receives_directly),
+{
+    depends_on_routes && !receives_directly
+}
+
 /// A nonzero exit with an empty diagnostic or just one LF uses the exit code.
 pub fn use_exit_status(stderr: &[u8]) -> (use_status: bool)
     ensures use_status == (stderr@.len() == 0 || (stderr@.len() == 1 && stderr@[0] == 10)),
@@ -66,4 +74,41 @@ pub(crate) fn decode(
         return Err(format!("E_IMPACT: {diagnostic}"));
     }
     serde_json::from_slice(&stdout).map_err(|error| format!("E_IMPACT: {error}"))
+}
+
+/// The registration view contains the fixed candidate registry used to schedule
+/// this request. Keep forwarding when any edge or producer cannot be established.
+#[cfg(not(verus_keep_ghost))]
+pub(crate) fn needs_forwarding(
+    judge: &str,
+    impact: &Value,
+    prior: &[Value],
+    bindings: &Value,
+) -> bool {
+    let sources: std::collections::BTreeSet<_> = prior
+        .iter()
+        .filter(|row| row["outputs"].get("impact") == Some(impact))
+        .filter_map(|row| row["judge_id"].as_str())
+        .collect();
+    let Some(rows) = bindings.as_array() else {
+        return true;
+    };
+    if sources.is_empty() || !rows.iter().any(|row| row["id"] == judge) {
+        return true;
+    }
+    rows.iter().any(|row| {
+        let Some(after) = row["after"].as_array() else {
+            return true;
+        };
+        if row["id"].as_str().is_none() || after.iter().any(|id| !id.is_string()) {
+            return true;
+        }
+        forward_impact_edge(
+            after.iter().any(|id| id == judge),
+            after
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|id| sources.contains(id)),
+        )
+    })
 }

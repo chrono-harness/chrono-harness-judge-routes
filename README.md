@@ -83,3 +83,5 @@ Registration readiness uses `chrono-judge-routes check-unit-assignments-v1`. It 
 新建执行计划使用 `chrono-execution-plan/v2`。计划的超时声明、操作上限和工具观察在 0 至 9007199254740991 内沿用 JSON 整数，较大的 u64 以无前导零的十进制字符串传输。计划身份对去掉 `identity` 的完整线格式做 JCS 和 SHA-256。读取器可验证安全范围内的 v1 计划。v1 的大超时可能已经舍入，需要从原始声明重建计划及相应回执。调度策略修改先验原身份，再按 v2 签发。
 
 在实现 PR 中更新本产品能力的行为、验收条件和前置依赖。可在组织入口运行 `python3 spec/query.py list judge-routes` 浏览本仓条款。[本产品规范](spec/catalog.json) · [SPEC 协议](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/graph.md)
+
+Routes 检查候选的判官登记和本次提供 FILEMAP impact 的前驱。依赖 Routes 的判官若均直接读取同一来源，响应只发布 Routes 自己产生的选项和执行计划。只通过 Routes 取得 impact 的判官继续收到原值。
