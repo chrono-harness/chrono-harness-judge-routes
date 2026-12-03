@@ -44,7 +44,7 @@ fi
 set -- chrono-harness chrono-worktree chrono-diagnostics chrono-ci chrono-judge-ci chrono-judge-routes chrono-judge-registration chrono-judge-projects chrono-judge-filemap chrono-host-bootstrap verus chrono-inputs chrono-judge-cost chrono-judge-mixed chrono-judge-workflow
 mkdir -p .chrono-harness/bin
 for tool do
-    if [ "$hosted" = 1 ] && [ "$tool" != verus ]; then
+    if [ "$hosted" = 1 ] && [ "$tool" != verus ] && [ "$tool" != chrono-inputs ]; then
         case $tool in
             chrono-harness) executable=${CHRONO_CI_HARNESS_EXECUTABLE:?missing fixed executable from the installation Action} ;;
             chrono-worktree) executable=${CHRONO_CI_WORKTREE_EXECUTABLE:?missing fixed executable from the installation Action} ;;
@@ -56,6 +56,9 @@ for tool do
             chrono-judge-projects) executable=${CHRONO_CI_JUDGE_PROJECTS_EXECUTABLE:?missing fixed executable from the installation Action} ;;
             chrono-judge-filemap) executable=${CHRONO_CI_JUDGE_FILEMAP_EXECUTABLE:?missing fixed executable from the installation Action} ;;
             chrono-host-bootstrap) executable=${CHRONO_CI_HOST_BOOTSTRAP_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-judge-cost) executable=${CHRONO_CI_JUDGE_COST_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-judge-mixed) executable=${CHRONO_CI_JUDGE_MIXED_EXECUTABLE:?missing fixed executable from the installation Action} ;;
+            chrono-judge-workflow) executable=${CHRONO_CI_JUDGE_WORKFLOW_EXECUTABLE:?missing fixed executable from the installation Action} ;;
             *) echo "Missing fixed installation binding for $tool" >&2; exit 1 ;;
         esac
         case $executable in
