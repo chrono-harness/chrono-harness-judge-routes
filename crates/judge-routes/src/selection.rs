@@ -1,3 +1,4 @@
+//! Route selection consumes the registration decision for the same pair of endpoints.
 #[cfg(verus_keep_ghost)]
 use super::{predecessors_ready, protocol::request_matches};
 #[cfg(not(verus_keep_ghost))]
