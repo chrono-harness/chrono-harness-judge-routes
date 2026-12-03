@@ -80,7 +80,7 @@ pub struct Request {
     pub registries: Registries,
     pub context: Context,
     pub impact: Value,
-    prior_results: Vec<Value>,
+    pub(crate) prior_results: Vec<Value>,
     pub config_path: String,
     checkout: Value,
     runner: Value,

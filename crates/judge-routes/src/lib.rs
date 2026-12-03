@@ -1006,7 +1006,11 @@ fn evaluate(req: &Request, git: &mut Value) -> Result<BTreeMap<String, Value>, S
             return Err(format!("E_INPUT_UNDECLARED: tool {}", tool.path.display()));
         }
     }
-    Ok(BTreeMap::from([
+    let judge_registry = r.config["registries"]["judges"].as_str().ok_or("judge registry path")?;
+    let forward_impact = impact::needs_forwarding(
+        &req.judge_id, &req.impact, &req.prior_results, &view["candidate"][judge_registry]["judges"],
+    );
+    let mut outputs = BTreeMap::from([
         (
             "execution_plan".into(),
             serde_json::to_value(&plan).unwrap(),
@@ -1022,6 +1026,9 @@ fn evaluate(req: &Request, git: &mut Value) -> Result<BTreeMap<String, Value>, S
         ("tools".into(), serde_json::to_value(&plan.tools).unwrap()),
         ("effective_inputs".into(), inputs),
         ("registration_view".into(), view),
-        ("impact".into(), req.impact.clone()),
-    ]))
+    ]);
+    if forward_impact {
+        outputs.insert("impact".into(), req.impact.clone());
+    }
+    Ok(outputs)
 }

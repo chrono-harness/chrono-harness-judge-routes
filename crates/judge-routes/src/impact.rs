@@ -67,3 +67,38 @@ pub(crate) fn decode(
     }
     serde_json::from_slice(&stdout).map_err(|error| format!("E_IMPACT: {error}"))
 }
+
+/// The registration view contains the fixed candidate registry used to schedule
+/// this request. Keep forwarding when any edge or producer cannot be established.
+#[cfg(not(verus_keep_ghost))]
+pub(crate) fn needs_forwarding(
+    judge: &str,
+    impact: &Value,
+    prior: &[Value],
+    bindings: &Value,
+) -> bool {
+    let sources: std::collections::BTreeSet<_> = prior
+        .iter()
+        .filter(|row| row["outputs"].get("impact") == Some(impact))
+        .filter_map(|row| row["judge_id"].as_str())
+        .collect();
+    let Some(rows) = bindings.as_array() else {
+        return true;
+    };
+    if sources.is_empty() || !rows.iter().any(|row| row["id"] == judge) {
+        return true;
+    }
+    rows.iter().any(|row| {
+        let Some(after) = row["after"].as_array() else {
+            return true;
+        };
+        if row["id"].as_str().is_none() || after.iter().any(|id| !id.is_string()) {
+            return true;
+        }
+        after.iter().any(|id| id == judge)
+            && !after
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|id| sources.contains(id))
+    })
+}
