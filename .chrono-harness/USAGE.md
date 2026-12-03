@@ -15,3 +15,9 @@
 ## 本仓验证
 
 产品位于 [`crates/judge-routes`](../crates/judge-routes)。原生测试位于 [`crates/judge-routes-tests`](../crates/judge-routes-tests)。在仓库根目录运行 `mise exec -- ./check.sh` 执行本仓的检查。 本仓依据 Git 变更选择路由证明、资源上限和原生消费者测试。CI 汇总核对同一候选的单元结果。
+
+要切换项目语言，在干净的工作区运行以下命令选择英文或简体中文。将生成文件和答案一起提交。
+
+```sh
+uvx --from copier==9.19.1 copier update --vcs-ref :current: --answers-file .chrono-harness/template-answers.yml --skip-answered --ask language
+```

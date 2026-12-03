@@ -63,9 +63,9 @@ pub fn deployed_ci_installer() -> (source: &'static str) {
 }
 
 pub fn ci_installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "91c7914219fe431e0d4dde0314569ba742dd5c9c9504ddaaad60081475b21a5e"@),
+    ensures accepted == (digest@ == "04dba38d98ef3e48658782b7be1ee94e4c67bf8ac495ea8aa56cefe938a2c1f4"@),
 {
-    *digest == "91c7914219fe431e0d4dde0314569ba742dd5c9c9504ddaaad60081475b21a5e".to_string()
+    *digest == "04dba38d98ef3e48658782b7be1ee94e4c67bf8ac495ea8aa56cefe938a2c1f4".to_string()
 }
 
 pub fn deployed_tool_installer() -> (source: &'static str) {
@@ -73,9 +73,9 @@ pub fn deployed_tool_installer() -> (source: &'static str) {
 }
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "e88d4e55d8a2e37d7b3a09b9b47e84cc7d4c70eadd42c75bc650da87d953f6da"@),
+    ensures accepted == (digest@ == "d2e58f16ca79696585d1537524318f579f1c2dae5956514602e32c0083aa20ee"@),
 {
-    *digest == "e88d4e55d8a2e37d7b3a09b9b47e84cc7d4c70eadd42c75bc650da87d953f6da".to_string()
+    *digest == "d2e58f16ca79696585d1537524318f579f1c2dae5956514602e32c0083aa20ee".to_string()
 }
 
 /// Both deployed files are inputs to this proof compilation and its native test.
@@ -95,9 +95,9 @@ pub fn roadmap_repository(checkout: bool, owner_id: u64, repo_id: u64) -> (accep
 }
 /// The native caller hashes the actual UTF-8 bytes embedded above.
 pub fn roadmap_matches(script: &String, workflow: &String) -> (accepted: bool)
-    ensures accepted == (script@ == "86e97ab0ed63be36d37d32e7d164da4e226c6f616685ad4ce1dd75f814095f8a"@ && workflow@ == "4aecb172edf9e99c8d9bb6281b4cee31bcb325d70eeedb6a09f03ef6c70b8954"@),
+    ensures accepted == (script@ == "e658d175ae45dd926038baeea0431ed0795d752c79d3413c1fd03dc0e9703ed0"@ && workflow@ == "4aecb172edf9e99c8d9bb6281b4cee31bcb325d70eeedb6a09f03ef6c70b8954"@),
 {
-    *script == "86e97ab0ed63be36d37d32e7d164da4e226c6f616685ad4ce1dd75f814095f8a".to_string() && *workflow == "4aecb172edf9e99c8d9bb6281b4cee31bcb325d70eeedb6a09f03ef6c70b8954".to_string()
+    *script == "e658d175ae45dd926038baeea0431ed0795d752c79d3413c1fd03dc0e9703ed0".to_string() && *workflow == "4aecb172edf9e99c8d9bb6281b4cee31bcb325d70eeedb6a09f03ef6c70b8954".to_string()
 }
 }
 
