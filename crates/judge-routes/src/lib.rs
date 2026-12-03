@@ -1009,12 +1009,12 @@ fn evaluate(req: &Request, git: &mut Value) -> Result<BTreeMap<String, Value>, S
     let judge_registry = r.config["registries"]["judges"]
         .as_str()
         .ok_or("judge registry path")?;
-    let forward_impact = impact::needs_forwarding(
-        &req.judge_id,
-        &req.impact,
-        &req.prior_results,
-        &view["candidate"][judge_registry]["judges"],
-    );
+    let judges = &view["candidate"][judge_registry]["judges"];
+    let needs_forwarding = |field, output: &Value| {
+        impact::needs_forwarding(&req.judge_id, field, output, &req.prior_results, judges)
+    };
+    let forward_impact = needs_forwarding("impact", &req.impact);
+    let forward_view = needs_forwarding("registration_view", &view);
     let mut outputs = BTreeMap::from([
         (
             "execution_plan".into(),
@@ -1030,8 +1030,10 @@ fn evaluate(req: &Request, git: &mut Value) -> Result<BTreeMap<String, Value>, S
         ),
         ("tools".into(), serde_json::to_value(&plan.tools).unwrap()),
         ("effective_inputs".into(), inputs),
-        ("registration_view".into(), view),
     ]);
+    if forward_view {
+        outputs.insert("registration_view".into(), view);
+    }
     if forward_impact {
         outputs.insert("impact".into(), req.impact.clone());
     }

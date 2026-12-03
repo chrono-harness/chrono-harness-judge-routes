@@ -27,12 +27,12 @@ mod impact;
 #[cfg(verus_keep_ghost)]
 pub use self::{
     commands::valid_stream_lengths,
-    impact::{forward_impact_edge, use_exit_status},
+    impact::{forward_output_edge, use_exit_status},
 };
 #[cfg(not(verus_keep_ghost))]
 pub use crate::{
     commands::valid_stream_lengths,
-    impact::{forward_impact_edge, use_exit_status},
+    impact::{forward_output_edge, use_exit_status},
 };
 
 verus! {

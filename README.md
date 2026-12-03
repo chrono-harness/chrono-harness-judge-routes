@@ -84,4 +84,4 @@ Registration readiness uses `chrono-judge-routes check-unit-assignments-v1`. It 
 
 在实现 PR 中更新本产品能力的行为、验收条件和前置依赖。可在组织入口运行 `python3 spec/query.py list judge-routes` 浏览本仓条款。[本产品规范](spec/catalog.json) · [SPEC 协议](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/graph.md)
 
-Routes 检查候选的判官登记和本次提供 FILEMAP impact 的前驱。依赖 Routes 的判官若均直接读取同一来源，响应只发布 Routes 自己产生的选项和执行计划。只通过 Routes 取得 impact 的判官继续收到原值。
+Routes 检查候选的判官登记和本次提供 FILEMAP impact 或注册视图的前驱。依赖 Routes 的判官若均直接读取同一来源，响应只发布 Routes 自己产生的选项和执行计划。某个值只通过 Routes 取得时，消费方继续收到该原值。
