@@ -5,8 +5,8 @@ use vstd::prelude::*;
 
 verus! {
 /// An immediate consumer needs the Routes copy precisely when no identical
-/// impact-producing predecessor is also declared by that consumer.
-pub fn forward_impact_edge(depends_on_routes: bool, receives_directly: bool) -> (forward: bool)
+/// producer of this output is also declared by that consumer.
+pub fn forward_output_edge(depends_on_routes: bool, receives_directly: bool) -> (forward: bool)
     ensures forward == (depends_on_routes && !receives_directly),
 {
     depends_on_routes && !receives_directly
@@ -81,13 +81,14 @@ pub(crate) fn decode(
 #[cfg(not(verus_keep_ghost))]
 pub(crate) fn needs_forwarding(
     judge: &str,
-    impact: &Value,
+    field: &str,
+    output: &Value,
     prior: &[Value],
     bindings: &Value,
 ) -> bool {
     let sources: std::collections::BTreeSet<_> = prior
         .iter()
-        .filter(|row| row["outputs"].get("impact") == Some(impact))
+        .filter(|row| row["outputs"].get(field) == Some(output))
         .filter_map(|row| row["judge_id"].as_str())
         .collect();
     let Some(rows) = bindings.as_array() else {
@@ -103,7 +104,7 @@ pub(crate) fn needs_forwarding(
         if row["id"].as_str().is_none() || after.iter().any(|id| !id.is_string()) {
             return true;
         }
-        forward_impact_edge(
+        forward_output_edge(
             after.iter().any(|id| id == judge),
             after
                 .iter()

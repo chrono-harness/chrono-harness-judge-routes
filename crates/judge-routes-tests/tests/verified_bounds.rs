@@ -28,10 +28,10 @@ fn exact_timeout_edges() {
 
 #[cfg_attr(not(verus_keep_ghost), test)]
 fn forward_only_for_an_unserved_consumer() {
-    let isolated = policy::forward_impact_edge(false, false);
-    let other = policy::forward_impact_edge(false, true);
-    let shared = policy::forward_impact_edge(true, true);
-    let dependent = policy::forward_impact_edge(true, false);
+    let isolated = policy::forward_output_edge(false, false);
+    let other = policy::forward_output_edge(false, true);
+    let shared = policy::forward_output_edge(true, true);
+    let dependent = policy::forward_output_edge(true, false);
     expect(!isolated && !other && !shared && dependent);
 }
 
@@ -264,8 +264,32 @@ fn impact_forwarding_follows_the_declared_consumers_and_actual_producer() {
     let direct = json!({"id":"direct","after":["route-a","changed-filemap-id"]});
     let transitive = json!({"id":"transitive","after":["route-a"]});
     let needs = |registry: serde_json::Value| {
-        impact::needs_forwarding("route-a", &impact, &sources, &registry)
+        impact::needs_forwarding("route-a", "impact", &impact, &sources, &registry)
     };
+    let view = json!({"base":{},"candidate":{}});
+    let registration = [json!({"judge_id":"registration","outputs":{"registration_view":view}})];
+    let registered = json!({"id":"both","after":["route-a","registration"]});
+    assert!(!impact::needs_forwarding(
+        "route-a",
+        "registration_view",
+        &view,
+        &registration,
+        &json!([routes, registered])
+    ));
+    assert!(impact::needs_forwarding(
+        "route-a",
+        "registration_view",
+        &view,
+        &registration,
+        &json!([routes, transitive])
+    ));
+    assert!(impact::needs_forwarding(
+        "route-a",
+        "registration_view",
+        &view,
+        &sources,
+        &json!([routes, direct])
+    ));
     assert!(!needs(json!([routes, direct])));
     assert!(needs(json!([routes, direct, transitive])));
     assert!(needs(json!(null)));
@@ -273,6 +297,7 @@ fn impact_forwarding_follows_the_declared_consumers_and_actual_producer() {
     assert!(needs(json!([routes,{"id":"unknown"}])));
     assert!(impact::needs_forwarding(
         "route-a",
+        "impact",
         &json!({"different":true}),
         &sources,
         &json!([routes, direct])
