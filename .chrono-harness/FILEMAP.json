@@ -1093,31 +1093,6 @@
       }
     },
     {
-      "path": "crates/judge-routes/src/selection.rs",
-      "owner": "judge-routes",
-      "surface": "product",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:judge-routes-tests"
-        }
-      ],
-      "verification": {
-        "role": "program",
-        "roots": [
-          {
-            "path": "crates/judge-routes/src/verified_admission.rs",
-            "operation": "verify.route-admission"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
-            "operation": "verify.route-admission-tests"
-          }
-        ]
-      }
-    },
-    {
       "path": "crates/judge-routes/src/source_plan.rs",
       "owner": "judge-routes",
       "surface": "product",
