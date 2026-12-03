@@ -25,9 +25,15 @@ mod commands;
 #[path = "impact.rs"]
 mod impact;
 #[cfg(verus_keep_ghost)]
-pub use self::{commands::valid_stream_lengths, impact::use_exit_status};
+pub use self::{
+    commands::valid_stream_lengths,
+    impact::{forward_impact_edge, use_exit_status},
+};
 #[cfg(not(verus_keep_ghost))]
-pub use crate::{commands::valid_stream_lengths, impact::use_exit_status};
+pub use crate::{
+    commands::valid_stream_lengths,
+    impact::{forward_impact_edge, use_exit_status},
+};
 
 verus! {
 
