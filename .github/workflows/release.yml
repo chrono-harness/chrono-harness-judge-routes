@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
         if: matrix.platform != 'linux-aarch64'
         with:
           version: 2026.11.12
@@ -126,7 +126,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'))
     permissions:
       contents: write
-    uses: chrono-harness/chrono-harness-copier/.github/workflows/publish-component-action.yml@764cab3cf82ddf010119792beaf3797573236ca2
+    uses: chrono-harness/chrono-harness-copier/.github/workflows/publish-component-action.yml@0b5037f2cf8ee42df59c5b2ea3994b7a18ebfaac
     with:
       binary: chrono-judge-routes
       tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
