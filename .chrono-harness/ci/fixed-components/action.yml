@@ -4,7 +4,7 @@ runs:
   using: composite
   steps:
     - id: runner
-      uses: chrono-harness/chrono-harness-runner@dc1ae2f6506047dc34bca23a9a5250c68517aadd
+      uses: chrono-harness/chrono-harness-runner@9d28eb0c4226dcffb1519eb22464589bd72af912
     - id: worktree
       uses: chrono-harness/chrono-harness-worktree@0253f6cdc6a260112b7eb9bff2ca21bbcbf7f784
     - id: diagnostics
