@@ -837,6 +837,47 @@ fn plan_concepts_keep_stage_waits_separate_from_observed_tools() {
             .any(|node| node["stage"] == "available" && node["instance"] == tool_hash)
     );
 
+    let mut native = request.clone();
+    native.as_object_mut().unwrap().remove("stages");
+    assert!(query(&native).is_err());
+    let fix = |request: &mut Value| {
+        let plan = &mut request["plan"];
+        plan.as_object_mut().unwrap().remove("identity");
+        plan["identity"] = json!(library::digest(plan).unwrap());
+    };
+    native["plan"]["binding"]["entry"] =
+        json!({"argv":[".chrono-harness/bin/chrono-harness","check"]});
+    fix(&mut native);
+    assert!(query(&native).is_err());
+    native["plan"]["binding"]["run"] = json!("run1");
+    native["plan"]["operations"][0]["method"]["output_contract"] =
+        json!({"version":"1","commit":"c".repeat(40)});
+    fix(&mut native);
+    let first = query(&native).unwrap();
+    assert_eq!(first["nodes"][0]["stage"], "verify");
+    assert_eq!(first["nodes"][2]["stage"], "check");
+    assert_ne!(first["nodes"][0]["instance"], graph["nodes"][0]["instance"]);
+    assert_eq!(first["nodes"][1]["instance"], graph["nodes"][1]["instance"]);
+    native["plan"]["binding"]["run"] = json!("run2");
+    assert!(query(&native).is_err());
+    fix(&mut native);
+    let second = query(&native).unwrap();
+    assert_ne!(
+        first["nodes"][0]["instance"],
+        second["nodes"][0]["instance"]
+    );
+    assert_eq!(
+        first["nodes"][1]["instance"],
+        second["nodes"][1]["instance"]
+    );
+    native["plan"]["tools"]["tool"]["sha256"] = json!("d".repeat(64));
+    native["plan"]["tools"]["tool"]["version"]["sha256"] = json!("d".repeat(64));
+    fix(&mut native);
+    let changed_tool = query(&native).unwrap();
+    assert_ne!(
+        changed_tool["nodes"][1]["instance"],
+        second["nodes"][1]["instance"]
+    );
     let mut missing = request.clone();
     missing["stages"].as_array_mut().unwrap().remove(0);
     assert!(query(&missing).is_err());

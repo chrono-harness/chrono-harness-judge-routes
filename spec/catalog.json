@@ -9,7 +9,8 @@
       "acceptance": [
         "消费者通过 consumes 引用按摘要区分的已观察工具，使用已有工具不会新增等待边。",
         "每条 waits 边从消费者指向实际前驱，含两端阶段、固定计划身份、生产操作位置和可用的产物声明。",
-        "候选、计划身份、前驱或工具观察不符，以及漏登或重复登记阶段时，拒绝发布不完整片段。"
+        "候选、计划身份、前驱或工具观察不符，以及漏登或重复登记阶段时，拒绝发布不完整片段。",
+        "绑定执行实例的原生检查计划可直接提供检查及 Verus 验证阶段。其他入口缺少明确阶段时拒绝查询，同一工具的不同版本和不同计划实例分别定位。"
       ],
       "requires": ["judge-routes/consumer-plan-binding"],
       "evidence": ["https://github.com/chrono-harness/chrono-harness-judge-routes/issues/158"]

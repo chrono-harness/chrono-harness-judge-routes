@@ -4,7 +4,9 @@
 
 ## 查询实际等待关系
 
-运行 `chrono-judge-routes plan-concepts-v1`，从标准输入读取一个 JSON 对象。传入仓库全名 `repository`、候选完整提交 `commit`、已有执行计划 `plan`、工具原登记数组 `declarations` 和宿主声明的 `stages` 数组。工具按 `id` 查找原登记的 `program`、`version_argv` 和 `expected_version`。阶段按 `operation` 和 `stage` 指定，例如 `{"operation":"check","stage":"test"}`。每项操作恰好出现一次。调用方负责提供该计划所属仓库和登记来源。
+运行 `chrono-judge-routes plan-concepts-v1`，从标准输入读取一个 JSON 对象。传入仓库全名 `repository`、候选完整提交 `commit`、执行计划 `plan` 和工具原登记数组 `declarations`。原生检查从报告的 routes 判官取 `response.outputs.execution_plan`，从同一候选所选平台配置取 `tools`。按工具 `id` 查找原登记的 `program`、`version_argv` 和 `expected_version`。调用方负责核实报告与宿主、登记和版本的一致性。
+
+绑定了运行身份和 `chrono-harness check` 入口的计划可以省略 `stages`。带 Verus 输出合同的操作属于 `verify`，其余属于 `check`。其他入口需提供完整的阶段数组 `stages`，例如 `[{"operation":"check","stage":"test"}]`。每项操作恰好出现一次。显式数组有缺口时仍报错，不回填阶段。
 
 程序核对计划身份、候选、选中操作、前驱、调度和工具回执，不执行任何业务进程。成功时退出 0，标准输出为 `chrono-concepts/v1`，可作为 `chrono-spec graph --fragment` 的输入。缺工具观察的全局声明、错候选和漏登操作会报错，退出 2。
 
