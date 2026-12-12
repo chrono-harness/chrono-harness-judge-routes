@@ -686,8 +686,13 @@
         }
       ],
       "verification": {
-        "role": "data",
-        "roots": []
+        "role": "program",
+        "roots": [
+          {
+            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
+            "operation": "verify.route-admission-tests"
+          }
+        ]
       }
     },
     {
