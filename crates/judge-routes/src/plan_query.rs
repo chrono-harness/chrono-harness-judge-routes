@@ -332,7 +332,7 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
         commit: String,
         plan: Execution,
         declarations: Vec<Value>,
-        stages: Vec<Stage>,
+        stages: Option<Vec<Stage>>,
     }
     let q: Query = serde_json::from_reader(input).map_err(|e| e.to_string())?;
     let plan = q.plan;
@@ -357,7 +357,38 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
         return Err("E_PLAN_BINDING: candidate".into());
     }
     let mut stages = BTreeMap::new();
-    for row in q.stages {
+    let declared = if let Some(explicit) = q.stages {
+        explicit
+    } else {
+        // The native check binds both the run and each verification contract
+        // inside the validated plan. Never infer stages from operation names.
+        let argv = &plan.binding["entry"]["argv"];
+        if argv[1] != "check"
+            || !argv[0].as_str().is_some_and(|program| {
+                std::path::Path::new(program)
+                    .file_name()
+                    .is_some_and(|name| name == "chrono-harness")
+            })
+            || !plan.binding["run"]
+                .as_str()
+                .is_some_and(|run| !run.trim().is_empty())
+        {
+            return Err("E_PLAN_BINDING: missing stages or native check identity".into());
+        }
+        plan.operations
+            .iter()
+            .map(|op| Stage {
+                operation: op.method.operation.clone(),
+                stage: if op.method.output_contract.is_some() {
+                    "verify"
+                } else {
+                    "check"
+                }
+                .into(),
+            })
+            .collect()
+    };
+    for row in declared {
         if row.stage.trim().is_empty()
             || row.stage.contains(':')
             || stages.insert(row.operation.clone(), row.stage).is_some()
@@ -394,7 +425,8 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
         let source = format!("{instance}#/operations/{index}");
         nodes.push(
             json!({"kind":"operation","stage":stages[name],"instance":instance,
-            "key":name,"source":source,"owner":op.method.owner}),
+            "key":name,"source":source,"owner":op.method.owner,"tool":key,
+            "outputs":plan.scheduling.as_ref().map(|s| &s.claims[name].outputs)}),
         );
         let tool = plan
             .tools
