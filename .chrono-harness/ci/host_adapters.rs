@@ -87,9 +87,9 @@ pub fn deployed_ci_installer() -> (source: &'static str) {
 }
 
 pub fn ci_installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "04dba38d98ef3e48658782b7be1ee94e4c67bf8ac495ea8aa56cefe938a2c1f4"@),
+    ensures accepted == (digest@ == "798554a3627908ce07fbbfa99bc70c1578279d76c7b0d011a5bf5ca27aaa54a2"@),
 {
-    *digest == "04dba38d98ef3e48658782b7be1ee94e4c67bf8ac495ea8aa56cefe938a2c1f4".to_string()
+    *digest == "798554a3627908ce07fbbfa99bc70c1578279d76c7b0d011a5bf5ca27aaa54a2".to_string()
 }
 
 pub fn deployed_tool_installer() -> (source: &'static str) {
@@ -97,9 +97,9 @@ pub fn deployed_tool_installer() -> (source: &'static str) {
 }
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "524739caa077d46974771c6a6b3ed12b68623dc057e0ffb09c52b7034981c650"@),
+    ensures accepted == (digest@ == "b74d7dca86ee6e5c4dc33ce5d15e388d282486b8419944d591234c2c24c9993a"@),
 {
-    *digest == "524739caa077d46974771c6a6b3ed12b68623dc057e0ffb09c52b7034981c650".to_string()
+    *digest == "b74d7dca86ee6e5c4dc33ce5d15e388d282486b8419944d591234c2c24c9993a".to_string()
 }
 
 /// Both deployed files are inputs to this proof compilation and its native test.
