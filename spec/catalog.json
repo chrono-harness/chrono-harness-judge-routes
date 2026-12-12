@@ -3,6 +3,18 @@
   "repository": "chrono-harness/chrono-harness-judge-routes",
   "requirements": [
     {
+      "id": "judge-routes/plan-concepts",
+      "title": "将固定执行计划中的工具和等待关系交给概念图",
+      "behavior": "plan-concepts-v1 读取已有执行计划及宿主的阶段声明，在候选和操作覆盖核对后输出 chrono-concepts/v1 片段。",
+      "acceptance": [
+        "消费者通过 consumes 引用按摘要区分的已观察工具，使用已有工具不会新增等待边。",
+        "每条 waits 边从消费者指向实际前驱，含两端阶段、固定计划身份、生产操作位置和可用的产物声明。",
+        "候选、计划身份、前驱或工具观察不符，以及漏登或重复登记阶段时，拒绝发布不完整片段。"
+      ],
+      "requires": ["judge-routes/consumer-plan-binding"],
+      "evidence": ["https://github.com/chrono-harness/chrono-harness-judge-routes/issues/158"]
+    },
+    {
       "id": "judge-routes/consumer-plan-binding",
       "title": "将方法、计划和回执交付给独立宿主",
       "behavior": "将操作 ID、所有者、工具和 argv 绑定到实际执行计划，独立宿主以这些字段核对运行回执。",

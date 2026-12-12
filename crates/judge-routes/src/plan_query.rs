@@ -316,6 +316,136 @@ pub fn check_plan(input: impl Read) -> Result<Value, String> {
     Ok(json!({"plan":plan.identity}))
 }
 
+/// Project a retained plan without running tools or equating existing tools with future outputs.
+#[cfg(not(verus_keep_ghost))]
+pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Stage {
+        operation: String,
+        stage: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Query {
+        repository: String,
+        commit: String,
+        plan: Execution,
+        declarations: Vec<Value>,
+        stages: Vec<Stage>,
+    }
+    let q: Query = serde_json::from_reader(input).map_err(|e| e.to_string())?;
+    let plan = q.plan;
+    plan.validate()?;
+    let owner = q
+        .repository
+        .strip_prefix("chrono-harness/chrono-harness-")
+        .filter(|s| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+        .ok_or("E_PLAN_BINDING: repository")?;
+    let lower_hex = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    };
+    if !matches!(q.commit.len(), 40 | 64)
+        || !lower_hex(&q.commit)
+        || plan.binding["candidate"].as_str() != Some(q.commit.as_str())
+    {
+        return Err("E_PLAN_BINDING: candidate".into());
+    }
+    let mut stages = BTreeMap::new();
+    for row in q.stages {
+        if row.stage.trim().is_empty()
+            || row.stage.contains(':')
+            || stages.insert(row.operation.clone(), row.stage).is_some()
+        {
+            return Err(format!(
+                "E_PLAN_BINDING: invalid or duplicate stage for {}",
+                row.operation
+            ));
+        }
+    }
+    let selected: BTreeSet<_> = plan
+        .selected
+        .values()
+        .flat_map(|p| p.operations.iter())
+        .collect();
+    let actual: BTreeSet<_> = plan
+        .operations
+        .iter()
+        .map(|op| &op.method.operation)
+        .collect();
+    if actual != selected || actual != stages.keys().collect() {
+        return Err("E_PLAN_BINDING: selected operations, plan and stages differ".into());
+    }
+    let prefix = format!("{owner}@{}", q.commit);
+    let instance = &plan.identity;
+    let operation = |key: &str| format!("{prefix}:operation:{}:{instance}:{key}", stages[key]);
+    let mut nodes = Vec::new();
+    let mut edges = Vec::new();
+    let mut observed = BTreeSet::new();
+    let mut produced = BTreeMap::new();
+    for (index, op) in plan.operations.iter().enumerate() {
+        let name = &op.method.operation;
+        let key = &op.method.tool;
+        let source = format!("{instance}#/operations/{index}");
+        nodes.push(
+            json!({"kind":"operation","stage":stages[name],"instance":instance,
+            "key":name,"source":source,"owner":op.method.owner}),
+        );
+        let tool = plan
+            .tools
+            .get(key)
+            .ok_or_else(|| format!("E_TOOL_BINDING: missing {key}"))?;
+        if observed.insert(key) {
+            if tool.sha256.len() != 64 || !lower_hex(&tool.sha256) {
+                return Err(format!("E_TOOL_BINDING: invalid digest {key}"));
+            }
+            let declarations: Vec<_> = q.declarations.iter().filter(|d| d["id"] == *key).collect();
+            let Some(&declared) = crate::verified_admission::unique_action(&declarations) else {
+                return Err(format!("E_ROUTE_AMBIGUOUS: tool {key}"));
+            };
+            let argv: Vec<String> = serde_json::from_value(declared["version_argv"].clone())
+                .map_err(|e| e.to_string())?;
+            crate::validate_retained_tool(
+                tool,
+                declared["program"]
+                    .as_str()
+                    .ok_or("E_TOOL_BINDING: tool program")?,
+                &argv,
+                &plan.environment,
+                &plan.root,
+                declared["expected_version"].as_str(),
+            )?;
+            nodes.push(
+                json!({"kind":"artifact","stage":"available","instance":tool.sha256,
+                "key":key,"version":tool.version.stdout.trim_end(),
+                "source":format!("{instance}#/tools/{}",key.replace('~',"~0").replace('/',"~1"))}),
+            );
+        }
+        edges.push(json!({"from":operation(name),"relation":"consumes",
+            "to":format!("{prefix}:artifact:available:{}:{key}",tool.sha256),"source":source}));
+        for predecessor in &op.predecessors {
+            let origin = produced
+                .get(predecessor)
+                .ok_or_else(|| format!("E_PLAN_BINDING: missing producer {predecessor}"))?;
+            edges.push(json!({"from":operation(name),"relation":"waits",
+                "to":operation(predecessor),"source":origin}));
+        }
+        // A predecessor guarantees ordered completion. Its declared outputs are
+        // context, not a claim that the consumer read every output.
+        let outputs = plan.scheduling.as_ref().map(|s| &s.claims[name].outputs);
+        produced.insert(name.clone(), format!("{source} result {}", json!(outputs)));
+    }
+    Ok(
+        json!({"schema":"chrono-concepts/v1","repository":q.repository,
+        "commit":q.commit,"nodes":nodes,"edges":edges}),
+    )
+}
+
 /// Admit a plan and resolve the order in which its executor considers ready operations.
 #[cfg(not(verus_keep_ghost))]
 pub fn dispatch_plan(input: impl Read) -> Result<Value, String> {
