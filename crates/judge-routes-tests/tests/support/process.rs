@@ -34,14 +34,14 @@ pub fn run_process_observed(
     }
     assert!(input.is_empty());
     // All supported fixture commands map to the known test binary. Never execute the supplied path.
-    let fixture = std::env::current_exe().map_err(|e| e.to_string())?;
-    let parent = fixture.parent().unwrap();
-    let bin = if parent.file_name().is_some_and(|n| n == "deps") {
-        parent.parent().unwrap()
-    } else {
-        parent
-    };
-    let out = Command::new(bin.join("chrono-judge-routes-test-tool"))
+    #[cfg(test)]
+    let fixture = Path::new(env!("CARGO_BIN_EXE_chrono-judge-routes-test-tool"));
+    // The runner double and tool double are sibling binary targets in the same Cargo build.
+    #[cfg(not(test))]
+    let fixture = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .with_file_name("chrono-judge-routes-test-tool");
+    let out = Command::new(fixture)
         .args(&spec.args)
         .current_dir(root)
         .env_clear()
