@@ -26,7 +26,7 @@ runs:
     - id: judge-mixed
       uses: chrono-harness/chrono-harness-judge-mixed@9ef8b1f4c6be6a5b5b44ccebbc34d2869786002a
     - id: judge-workflow
-      uses: chrono-harness/chrono-harness-judge-workflow@511d3ad1c0fc986b8dcda5b1208166a86ef60838
+      uses: chrono-harness/chrono-harness-judge-workflow@7fe0cf3e859b7f8d42d4a89e49e94a6d9ab492da
     - shell: bash
       env:
         CHRONO_CI_HARNESS_EXECUTABLE: ${{ steps.runner.outputs.executable }}

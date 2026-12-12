@@ -16,7 +16,7 @@ workflows:
         - 'chrono-harness/chrono-harness-judge-projects@414291a1df23b2fd8cf1d9468eb6e127d8367325'
         - 'chrono-harness/chrono-harness-judge-registration@c845dfab81af6fd9ffa357412c2f95131d1f2b8c'
         - 'chrono-harness/chrono-harness-judge-routes@354056a4ab5aba498f03aace6ec82e795ce5afcb'
-        - 'chrono-harness/chrono-harness-judge-workflow@511d3ad1c0fc986b8dcda5b1208166a86ef60838'
+        - 'chrono-harness/chrono-harness-judge-workflow@7fe0cf3e859b7f8d42d4a89e49e94a6d9ab492da'
         - 'chrono-harness/chrono-harness-runner@9d28eb0c4226dcffb1519eb22464589bd72af912'
         - 'chrono-harness/chrono-harness-worktree@0253f6cdc6a260112b7eb9bff2ca21bbcbf7f784'
     '.github/workflows/issue-roadmap.yml':
@@ -101,9 +101,9 @@ dependencies:
         commit: 'sha1-354056a4ab5aba498f03aace6ec82e795ce5afcb'
         owner_id: 359866493
         repo_id: 1467651283
-    'chrono-harness/chrono-harness-judge-workflow@511d3ad1c0fc986b8dcda5b1208166a86ef60838':
+    'chrono-harness/chrono-harness-judge-workflow@7fe0cf3e859b7f8d42d4a89e49e94a6d9ab492da':
         ref: 'component-actions/stable'
-        commit: 'sha1-511d3ad1c0fc986b8dcda5b1208166a86ef60838'
+        commit: 'sha1-7fe0cf3e859b7f8d42d4a89e49e94a6d9ab492da'
         owner_id: 359866493
         repo_id: 1467652084
     'chrono-harness/chrono-harness-runner@9d28eb0c4226dcffb1519eb22464589bd72af912':
