@@ -106,6 +106,8 @@ dependencies:
         commit: 'sha1-7fe0cf3e859b7f8d42d4a89e49e94a6d9ab492da'
         owner_id: 359866493
         repo_id: 1467652084
+        uses:
+            - 'carlosperate/download-file-action@7021d227a45dcf2f828612344b03f6f09a4f7cad'
     'chrono-harness/chrono-harness-runner@9d28eb0c4226dcffb1519eb22464589bd72af912':
         ref: 'component-actions/stable'
         commit: 'sha1-9d28eb0c4226dcffb1519eb22464589bd72af912'
