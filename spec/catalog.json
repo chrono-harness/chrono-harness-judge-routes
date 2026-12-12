@@ -94,6 +94,17 @@
   ],
   "deliveries": [
     {
+      "requirement": "judge-routes/plan-concepts",
+      "tag": "v0.1.16",
+      "change": "added",
+      "state": "ready",
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/158",
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/pull/163",
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/actions/runs/48998667461"
+      ]
+    },
+    {
       "requirement": "judge-routes/linux-arm64-release",
       "tag": "v0.1.11",
       "change": "added",
