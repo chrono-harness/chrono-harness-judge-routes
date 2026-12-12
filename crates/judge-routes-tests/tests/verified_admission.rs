@@ -110,7 +110,8 @@ fn documented_commands_and_arity(name: &str, extra: bool) {
         assert((result is Judge) == (!named && (name@ != "--version"@ || extra)));
         assert((result is Usage) == (named && extra));
         assert((result is Query) == (named && !extra));
-        if let Command::Query(query) = result {
+        let observed = result;
+        if let Command::Query(query) = observed {
             match query {
                 Query::Evaluate => assert(name@ == "evaluate-routes-v1"@),
                 Query::GlobalSelection => assert(name@ == "global-selection"@),
@@ -322,9 +323,12 @@ fn plan_admission_requires_present_and_unique_declarations() {
 fn execute_binding_and_shared_predecessors_follow_the_plan()
     requires vstd::laws_cmp::obeys_cmp::<String>(),
 {
-    broadcast use vstd::std_specs::btree::axiom_maps_deref_key_to_value;
+    broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
     broadcast use vstd::string::group_string_axioms;
     proof {
+        reveal(vstd::laws_cmp::obeys_cmp_ord);
+        reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
+        assert(vstd::laws_cmp::obeys_cmp_deep_eq::<String>());
         reveal_strlit("first");
         reveal_strlit("right");
         reveal_strlit("shared");
@@ -363,7 +367,7 @@ fn execute_binding_and_shared_predecessors_follow_the_plan()
             proof {
                 assert(predecessors@ =~= Set::empty().insert(first).insert(right));
                 assert(first != right);
-                vstd::set::axiom_set_insert_len(Set::empty().insert(first), right);
+                vstd::set::lemma_set_insert_len(Set::empty().insert(first), right);
             }
             expect(predecessors.len() == 2);
         },
@@ -374,6 +378,10 @@ fn execute_binding_and_shared_predecessors_follow_the_plan()
 #[cfg_attr(not(verus_keep_ghost), test)]
 fn dispatch_ranks_admit_distinct_claims_and_place_unranked_operations_last() {
     let mut ranks = BTreeMap::<u8, usize>::new();
+    proof {
+        vstd::std_specs::btree::lemma_btree_map_deepview_dom(ranks);
+        assert(ranks.deep_view().dom() =~= Set::<u8>::empty());
+    }
     let good = [97u8, 98u8];
     let bad = [97u8, 0u8, 98u8];
     let empty: [u8; 0] = [];
@@ -426,16 +434,17 @@ fn shared_rows_bind_the_entire_set_of_registered_units() {
 
 #[cfg_attr(not(verus_keep_ghost), test)]
 fn an_operation_is_fresh_only_once_and_every_predecessor_must_have_finished() {
+    broadcast use vstd::set::Set::lemma_map_contains;
     let mut required = BTreeSet::<u64>::new();
     let mut finished = BTreeSet::<u64>::new();
     expect(policy::predecessors_ready(&required, &finished));
     expect(policy::insert_once(&mut required, 3));
     expect(policy::insert_once(&mut required, 8));
     expect(!policy::insert_once(&mut required, 3));
-    assert(required@.contains(3) && !finished@.contains(3));
+    assert(required.deep_view().contains(3) && !finished.deep_view().contains(3));
     expect(!policy::predecessors_ready(&required, &finished));
     finished.insert(8);
-    assert(required@.contains(3) && !finished@.contains(3));
+    assert(required.deep_view().contains(3) && !finished.deep_view().contains(3));
     expect(!policy::predecessors_ready(&required, &finished));
     finished.insert(3);
     finished.insert(11);
@@ -445,6 +454,12 @@ fn an_operation_is_fresh_only_once_and_every_predecessor_must_have_finished() {
 fn check_merged_operation_order(cyclic: bool)
     requires vstd::laws_cmp::obeys_cmp::<String>(),
 {
+    broadcast use Set::lemma_map_contains;
+    proof {
+        reveal(vstd::laws_cmp::obeys_cmp_ord);
+        reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
+        assert(vstd::laws_cmp::obeys_cmp_deep_eq::<String>());
+    }
     let a = "A".to_string();
     let b = "B".to_string();
     let mut before_a = BTreeSet::new();
@@ -458,11 +473,13 @@ fn check_merged_operation_order(cyclic: bool)
         reveal_strlit("A");
         reveal_strlit("B");
         assert(a@[0] == 'A' && b@[0] == 'B');
+        assert(a@ != b@);
         assert(a != b);
         assert(before_b@ =~= Set::empty().insert(a));
         assert(before_a@ =~= if cyclic { Set::empty().insert(b) } else { Set::empty() });
     }
     graph.insert(a.clone(), (1u8, before_a));
+    assert(graph@.dom() =~= Set::empty().insert(a));
     graph.insert(b.clone(), (2u8, before_b));
     let ghost declared = graph@;
     assert(declared.dom() =~= Set::empty().insert(a).insert(b));
@@ -474,6 +491,8 @@ fn check_merged_operation_order(cyclic: bool)
                 assert(ids.len() > 0);
                 assert(policy::valid_operation_step(declared, ordered@, 0));
                 assert(ids.take(0).to_set() =~= Set::<String>::empty());
+                assert(policy::operation_texts(Set::empty()) =~= Set::<Seq<char>>::empty());
+                assert(before_b.deep_view().contains(a@));
                 assert(ordered@[0].0 == a);
                 assert(0 < ids.len() && exists|i: int| 0 <= i < ids.len() && ids[i] == b);
                 let i = choose|i: int| 0 <= i < ids.len() && ids[i] == b;
@@ -506,7 +525,8 @@ fn check_merged_operation_order(cyclic: bool)
                     assert(!blocked.contains(a));
                     assert(blocked.contains(b));
                     assert(declared.dom().difference(blocked).contains(a));
-                    assert(before_b@.subset_of(declared.dom().difference(blocked)));
+                    assert(policy::operation_texts(declared.dom().difference(blocked)).contains(a@));
+                    assert(before_b.deep_view().subset_of(policy::operation_texts(declared.dom().difference(blocked))));
                     assert(false);
                 }
             }
@@ -526,6 +546,7 @@ fn merged_operation_order_rejects_a_cycle_and_orders_the_remaining_edge()
 
 #[cfg_attr(not(verus_keep_ghost), test)]
 fn registration_decisions_cover_the_exact_retirement_query() {
+    broadcast use vstd::set::Set::lemma_map_contains;
     let mut request = BTreeSet::<u64>::new();
     let mut decisions = BTreeSet::<u64>::new();
     let id = "collect".to_string();
@@ -533,16 +554,16 @@ fn registration_decisions_cover_the_exact_retirement_query() {
     expect(!policy::retirement_reply_matches(Some(&id), None, &request, &decisions));
     expect(!policy::retirement_reply_matches(None, Some(&id), &request, &decisions));
     request.insert(2);
-    assert(request@.contains(2) && !decisions@.contains(2));
+    assert(request.deep_view().contains(2) && !decisions.deep_view().contains(2));
     expect(!policy::retirement_reply_matches(Some(&id), Some(&id), &request, &decisions));
     decisions.insert(3);
-    assert(request@.contains(2) && !decisions@.contains(2));
+    assert(request.deep_view().contains(2) && !decisions.deep_view().contains(2));
     expect(!policy::retirement_reply_matches(Some(&id), Some(&id), &request, &decisions));
     decisions.insert(2);
-    assert(!request@.contains(3) && decisions@.contains(3));
+    assert(!request.deep_view().contains(3) && decisions.deep_view().contains(3));
     expect(!policy::retirement_reply_matches(Some(&id), Some(&id), &request, &decisions));
     request.insert(3);
-    assert(request@ =~= decisions@);
+    assert(request.deep_view() =~= decisions.deep_view());
     expect(policy::retirement_reply_matches(Some(&id), Some(&id), &request, &decisions));
 }
 

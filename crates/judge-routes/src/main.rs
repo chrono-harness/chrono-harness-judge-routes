@@ -2,7 +2,6 @@
 #![allow(unexpected_cfgs)]
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;
-use vstd::contrib::exec_spec::ExecSpecEq;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -101,42 +100,42 @@ pub fn command(name: &str, extra: bool) -> (choice: Command)
         reveal_strlit("scoped-operations-v1");
         reveal_strlit("prepare-scoped-plan-v1");
     }
-    let query = if <&str>::exec_eq(name, "evaluate-routes-v1") {
+    let query = if str::eq(name, "evaluate-routes-v1") {
         Query::Evaluate
-    } else if <&str>::exec_eq(name, "global-selection") {
+    } else if str::eq(name, "global-selection") {
         Query::GlobalSelection
-    } else if <&str>::exec_eq(name, "collected-selection-v1") {
+    } else if str::eq(name, "collected-selection-v1") {
         Query::CollectedSelection
-    } else if <&str>::exec_eq(name, "check-plan-receipts-v1") {
+    } else if str::eq(name, "check-plan-receipts-v1") {
         Query::PlanReceipts
-    } else if <&str>::exec_eq(name, "check-operation-receipt-v1") {
+    } else if str::eq(name, "check-operation-receipt-v1") {
         Query::OperationReceipt
-    } else if <&str>::exec_eq(name, "plan-context-v1") {
+    } else if str::eq(name, "plan-context-v1") {
         Query::PlanContext
-    } else if <&str>::exec_eq(name, "collection-plan-v1") {
+    } else if str::eq(name, "collection-plan-v1") {
         Query::CollectionPlan
-    } else if <&str>::exec_eq(name, "full-operations-v1") {
+    } else if str::eq(name, "full-operations-v1") {
         Query::FullOperations
-    } else if <&str>::exec_eq(name, "source-plan-v1") {
+    } else if str::eq(name, "source-plan-v1") {
         Query::SourcePlan
-    } else if <&str>::exec_eq(name, "check-unit-assignments-v1") {
+    } else if str::eq(name, "check-unit-assignments-v1") {
         Query::UnitAssignments
-    } else if <&str>::exec_eq(name, "unit-declarations-v1") {
+    } else if str::eq(name, "unit-declarations-v1") {
         Query::UnitDeclarations
-    } else if <&str>::exec_eq(name, "retained-tool-v1") {
+    } else if str::eq(name, "retained-tool-v1") {
         Query::RetainedTool
-    } else if <&str>::exec_eq(name, "check-plan-v1") {
+    } else if str::eq(name, "check-plan-v1") {
         Query::CheckPlan
-    } else if <&str>::exec_eq(name, "dispatch-plan-v1") {
+    } else if str::eq(name, "dispatch-plan-v1") {
         Query::DispatchPlan
-    } else if <&str>::exec_eq(name, "check-scoped-plan-v1") {
+    } else if str::eq(name, "check-scoped-plan-v1") {
         Query::ScopedPlan
-    } else if <&str>::exec_eq(name, "scoped-operations-v1") {
+    } else if str::eq(name, "scoped-operations-v1") {
         Query::ScopedOperations
-    } else if <&str>::exec_eq(name, "prepare-scoped-plan-v1") {
+    } else if str::eq(name, "prepare-scoped-plan-v1") {
         Query::PrepareScopedPlan
     } else {
-        return if !extra && <&str>::exec_eq(name, "--version") { Command::Version } else { Command::Judge };
+        return if !extra && str::eq(name, "--version") { Command::Version } else { Command::Judge };
     };
     if extra { Command::Usage } else { Command::Query(query) }
 }

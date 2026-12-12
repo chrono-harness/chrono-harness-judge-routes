@@ -8,15 +8,18 @@ use std::collections::BTreeSet;
 use verus_builtin_macros::verus;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(not(verus_keep_ghost))]
+use vstd::view::DeepView;
 
 verus! {
 /// A registration decision belongs to the same query only when its nullable
 /// request identity and its complete set of retired tests match.
-pub fn retirement_reply_matches<K: Ord>(
+pub fn retirement_reply_matches<K: Ord + DeepView>(
     expected: Option<&String>, returned: Option<&String>, requested: &BTreeSet<K>, decided: &BTreeSet<K>,
 ) -> (accepted: bool)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures accepted == (requested@ == decided@ && match (expected, returned) {
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        vstd::std_specs::btree::btree_set_inv(requested), vstd::std_specs::btree::btree_set_inv(decided),
+    ensures accepted == (requested.deep_view() == decided.deep_view() && match (expected, returned) {
         (None, None) => true,
         (Some(a), Some(b)) => a@ == b@,
         _ => false,
@@ -25,7 +28,7 @@ pub fn retirement_reply_matches<K: Ord>(
     if !request_matches(expected, returned) || !predecessors_ready(requested, decided) || !predecessors_ready(decided, requested) {
         return false;
     }
-    assert(requested@ =~= decided@);
+    assert(requested.deep_view() =~= decided.deep_view());
     true
 }
 
