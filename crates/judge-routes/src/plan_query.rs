@@ -442,7 +442,12 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
             };
             let argv: Vec<String> = serde_json::from_value(declared["version_argv"].clone())
                 .map_err(|e| e.to_string())?;
-            crate::validate_retained_tool(
+            let expected = match declared.get("expected_version") {
+                Some(Value::String(version)) => Some(version.as_str()),
+                Some(Value::Null) => None,
+                _ => return Err(format!("E_TOOL_BINDING: expected_version {key}")),
+            };
+            crate::validate_tool_inner(
                 tool,
                 declared["program"]
                     .as_str()
@@ -450,11 +455,13 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
                 &argv,
                 &plan.environment,
                 &plan.root,
-                declared["expected_version"].as_str(),
+                expected,
+                crate::ToolUse::PlanObservation,
             )?;
             nodes.push(
                 json!({"kind":"artifact","stage":"available","instance":tool.sha256,
                 "key":key,"version":tool.version.stdout.trim_end(),
+                "expected_version":expected,
                 "source":format!("{instance}#/tools/{}",key.replace('~',"~0").replace('/',"~1"))}),
             );
         }

@@ -633,12 +633,16 @@ pub fn retained_version_matches(
     observed_digest: &String,
     version: &str,
     expected_version: Option<&str>,
+    observation_only: bool,
 ) -> (matches: bool)
     ensures matches == (
         program@ == expected_program@ && invocation.absolute_path && invocation.same_basename
         && invocation.same_executable && digest@ == observed_digest@ && invocation.same_argv
         && invocation.same_directory && invocation.same_environment
-        && (expected_version matches Some(expected) && version@ == expected@)
+        && (match expected_version {
+            Some(expected) => version@ == expected@,
+            None => observation_only,
+        })
         && invocation.same_stdout_bytes
     ),
 {
@@ -651,7 +655,7 @@ pub fn retained_version_matches(
     }
     match expected_version {
         Some(expected) => str::eq(version, expected) && invocation.same_stdout_bytes,
-        None => false,
+        None => observation_only && invocation.same_stdout_bytes,
     }
 }
 

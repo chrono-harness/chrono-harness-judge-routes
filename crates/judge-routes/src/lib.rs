@@ -553,7 +553,7 @@ pub fn validate_retained_tool(
     root: &Path,
     expected: Option<&str>,
 ) -> Result<(), String> {
-    validate_tool_inner(tool, program, argv, env, root, expected, false)
+    validate_tool_inner(tool, program, argv, env, root, expected, ToolUse::Retained)
 }
 #[cfg(not(verus_keep_ghost))]
 pub fn validate_tool(
@@ -564,7 +564,13 @@ pub fn validate_tool(
     root: &Path,
     expected: Option<&str>,
 ) -> Result<(), String> {
-    validate_tool_inner(tool, program, argv, env, root, expected, true)
+    validate_tool_inner(tool, program, argv, env, root, expected, ToolUse::Live)
+}
+#[cfg(not(verus_keep_ghost))]
+enum ToolUse {
+    Live,
+    Retained,
+    PlanObservation,
 }
 #[cfg(not(verus_keep_ghost))]
 fn validate_tool_inner(
@@ -574,7 +580,7 @@ fn validate_tool_inner(
     env: &BTreeMap<String, String>,
     root: &Path,
     expected: Option<&str>,
-    live: bool,
+    usage: ToolUse,
 ) -> Result<(), String> {
     let actual = &tool.version;
     process_success(actual).map_err(|e| format!("E_TOOL_BINDING: {e}"))?;
@@ -599,8 +605,9 @@ fn validate_tool_inner(
         &actual.sha256,
         actual.stdout.trim_end(),
         expected,
+        matches!(usage, ToolUse::PlanObservation),
     );
-    verified_admission::accept_tool_version(matches, live, || {
+    verified_admission::accept_tool_version(matches, matches!(usage, ToolUse::Live), || {
         fs::read(&tool.path)
             .map(|bytes| crate::sha256(&bytes))
             .is_ok_and(|digest| digest == tool.sha256)
