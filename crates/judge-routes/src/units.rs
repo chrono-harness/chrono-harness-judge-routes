@@ -1,8 +1,8 @@
 //! Global assignment and scoped selection for route plans.
 #[cfg(verus_keep_ghost)]
-use super::{insert_once, predecessors_ready};
+use super::{insert_once, members_in, predecessors_ready};
 #[cfg(not(verus_keep_ghost))]
-use crate::verified_admission::{insert_once, predecessors_ready};
+use crate::verified_admission::{insert_once, members_in, predecessors_ready};
 #[cfg(not(verus_keep_ghost))]
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,73 +10,76 @@ use std::collections::{BTreeMap, BTreeSet};
 use verus_builtin_macros::verus;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use vstd::std_specs::btree::{btree_map_inv, btree_set_inv};
+#[cfg(not(verus_keep_ghost))]
+use vstd::view::DeepView;
 
 verus! {
 
 pub enum PlanAssignment { Accepted, Unknown, Duplicate }
 
-pub fn assign_plan<K: Ord>(plans: &BTreeSet<K>, assigned: &mut BTreeSet<K>, plan: K)
+pub fn assign_plan<K: Ord + DeepView>(plans: &BTreeSet<K>, assigned: &mut BTreeSet<K>, plan: K)
     -> (result: PlanAssignment)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures match result {
-        PlanAssignment::Unknown => !plans@.contains(plan) && assigned@ == old(assigned)@,
-        PlanAssignment::Duplicate => plans@.contains(plan) && old(assigned)@.contains(plan)
-            && assigned@ == old(assigned)@,
-        PlanAssignment::Accepted => plans@.contains(plan) && !old(assigned)@.contains(plan)
-            && assigned@ == old(assigned)@.insert(plan),
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_set_inv(plans), btree_set_inv(old(assigned)),
+    ensures btree_set_inv(final(assigned)), match result {
+        PlanAssignment::Unknown => !plans.deep_view().contains(plan.deep_view()) && final(assigned).deep_view() == old(assigned).deep_view(),
+        PlanAssignment::Duplicate => plans.deep_view().contains(plan.deep_view()) && old(assigned).deep_view().contains(plan.deep_view())
+            && final(assigned).deep_view() == old(assigned).deep_view(),
+        PlanAssignment::Accepted => plans.deep_view().contains(plan.deep_view()) && !old(assigned).deep_view().contains(plan.deep_view())
+            && final(assigned).deep_view() == old(assigned).deep_view().insert(plan.deep_view()),
     },
 {
-    broadcast use vstd::std_specs::btree::axiom_set_contains_deref_key;
     if !plans.contains(&plan) {
         PlanAssignment::Unknown
     } else if insert_once(assigned, plan) {
         PlanAssignment::Accepted
     } else {
-        assert(assigned@ =~= old(assigned)@);
+        assert(assigned.deep_view() =~= old(assigned).deep_view());
         PlanAssignment::Duplicate
     }
 }
 
 /// A shared row must name at least two distinct registered units, without repeated names.
-pub fn valid_shared_row<K: Ord, V>(members: &BTreeSet<K>, list_len: usize, units: &BTreeMap<K,V>)
+pub fn valid_shared_row<K: Ord + DeepView, V>(members: &BTreeSet<K>, list_len: usize, units: &BTreeMap<K,V>)
     -> (valid: bool)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures valid == (members@.len() == list_len && list_len >= 2 && members@.subset_of(units@.dom())),
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_set_inv(members), btree_map_inv(units),
+    ensures valid == (members@.len() == list_len && list_len >= 2
+        && members.deep_view().subset_of(units@.dom().map(|k: K| k.deep_view()))),
 {
-    broadcast use vstd::std_specs::btree::axiom_spec_btree_set_len;
-    broadcast use vstd::std_specs::btree::axiom_contains_deref_key;
     if members.len() != list_len || list_len < 2 { return false; }
-    let mut items = members.iter();
-    loop
-        invariant vstd::laws_cmp::obeys_cmp::<K>(), members@.len() == list_len, list_len >= 2,
-            items@.1.to_set() == members@,
-            0 <= items@.0 <= items@.1.len(),
-            forall|i: int| 0 <= i < items@.0 ==> units@.contains_key(#[trigger] items@.1[i]),
-        decreases items@.1.len() - items@.0 + 1,
+    let ghost domain = units@.dom().map(|k: K| k.deep_view());
+    members_in(members, Ghost(domain), |key: &K| -> (yes: bool)
+        ensures yes == domain.contains(key.deep_view()),
     {
-        let key = match items.next() {
-            Some(key) => key,
-            None => {
-                assert forall|k: K| #[trigger] members@.contains(k) implies units@.contains_key(k) by {
-                    let i = choose|i: int| 0 <= i < items@.1.len() && items@.1[i] == k;
-                }
-                return true;
+        broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+        broadcast use vstd::set::Set::lemma_map_contains;
+        proof { reveal(vstd::laws_cmp::obeys_cmp_ord); }
+        let yes = units.contains_key(key);
+        proof {
+            if yes {
+                let stored = choose|k: K| #[trigger] units@.contains_key(k)
+                    && vstd::std_specs::cmp::OrdSpec::cmp_spec(key, &k) is Equal;
+                assert(stored.deep_view() == key.deep_view());
+            } else if domain.contains(key.deep_view()) {
+                let stored = choose|k: K| #[trigger] units@.contains_key(k) && k.deep_view() == key.deep_view();
+                assert(vstd::std_specs::cmp::OrdSpec::cmp_spec(key, &stored) is Equal);
             }
-        };
-        if !units.contains_key(key) {
-            assert(members@.contains(*key));
-            return false;
         }
-    }
+        yes
+    })
 }
 
 /// An operation repeated by several units needs one declaration with exactly those members.
-pub fn shared_operation_matches<K: Ord>(actual: &BTreeSet<K>, declared: Option<&BTreeSet<K>>)
+pub fn shared_operation_matches<K: Ord + DeepView>(actual: &BTreeSet<K>, declared: Option<&BTreeSet<K>>)
     -> (matched: bool)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_set_inv(actual), declared matches Some(members) ==> btree_set_inv(members),
     ensures matched == (match declared {
         None => actual@.len() <= 1,
-        Some(members) => actual@.len() > 1 && actual@ == members@,
+        Some(members) => actual@.len() > 1 && actual.deep_view() == members.deep_view(),
     }),
 {
     broadcast use vstd::std_specs::btree::axiom_spec_btree_set_len;
@@ -86,7 +89,7 @@ pub fn shared_operation_matches<K: Ord>(actual: &BTreeSet<K>, declared: Option<&
             if actual.len() <= 1 || !predecessors_ready(actual, members) || !predecessors_ready(members, actual) {
                 return false;
             }
-            assert(actual@ =~= members@);
+            assert(actual.deep_view() =~= members.deep_view());
             true
         }
     }

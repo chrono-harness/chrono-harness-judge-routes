@@ -19,6 +19,12 @@ pub struct Bounds {
     pub output_limit_bytes: usize,
 }
 
+#[cfg(verus_keep_ghost)]
+impl DeepView for Bounds {
+    type V = Bounds;
+    open spec fn deep_view(&self) -> Bounds { *self }
+}
+
 impl Bounds {
     pub open spec fn valid(self) -> bool {
         execution_bounds_valid(self.timeout_seconds, self.output_limit_bytes)
@@ -47,27 +53,30 @@ impl Plan {
         Bounds { timeout_seconds: self.timeout_seconds, output_limit_bytes: self.output_limit_bytes }
     }
 
+    pub open spec fn names(&self) -> Seq<Seq<char>> {
+        self.operations@.map_values(|name: String| name@)
+    }
+
     pub open spec fn valid_steps(&self) -> bool {
-        let operations = self.operations@;
-        &&& operations.len() > 0
+        let names = self.names();
+        let overrides = self.operation_bounds.deep_view();
+        &&& names.len() > 0
         &&& self.default_bounds().valid()
-        &&& operations.no_duplicates()
-        &&& forall|i: int| 0 <= i < operations.len() ==> (#[trigger] operations[i])@.len() > 0
-        &&& forall|id: String| #[trigger] self.operation_bounds@.contains_key(id)
-            ==> operations.contains(id) && self.operation_bounds@[id].valid()
+        &&& names.no_duplicates()
+        &&& forall|i: int| 0 <= i < names.len() ==> (#[trigger] names[i]).len() > 0
+        &&& overrides.dom().subset_of(names.to_set())
+        &&& forall|id: Seq<char>| #[trigger] overrides.contains_key(id) ==> overrides[id].valid()
     }
 
     pub open spec fn bounds_for(&self, name: String) -> Bounds {
-        if self.operation_bounds@.contains_key(name) {
-            self.operation_bounds@[name]
-        } else {
-            self.default_bounds()
-        }
+        let overrides = self.operation_bounds.deep_view();
+        if overrides.contains_key(name@) { overrides[name@] } else { self.default_bounds() }
     }
 
     /// Resolve every bound before the planner looks up any methods or observes tools.
     pub fn steps(&self) -> (result: Result<Vec<(&String, Bounds)>, &'static str>)
         requires vstd::laws_cmp::obeys_cmp::<String>(), vstd::laws_cmp::obeys_cmp::<&String>(),
+            vstd::std_specs::btree::btree_map_inv(&self.operation_bounds),
         ensures
             result.is_ok() == self.valid_steps(),
             result matches Ok(steps) ==> steps@.len() == self.operations@.len()
@@ -76,8 +85,12 @@ impl Plan {
                     && steps@[i].1 == self.bounds_for(self.operations@[i])),
             result matches Err(reason) ==> reason@ == "E_EXECUTION_PLAN: invalid operations or bounds"@,
     {
-        broadcast use vstd::std_specs::btree::axiom_set_contains_deref_key;
-        broadcast use vstd::std_specs::btree::axiom_maps_deref_key_to_value;
+        proof {
+            reveal(vstd::laws_cmp::obeys_cmp_ord);
+            reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
+        }
+        let ghost names = self.names();
+        let ghost overrides = self.operation_bounds.deep_view();
         let error = "E_EXECUTION_PLAN: invalid operations or bounds";
         let default = Bounds {
             timeout_seconds: self.timeout_seconds,
@@ -88,110 +101,97 @@ impl Plan {
         }
         let mut seen: BTreeSet<&String> = BTreeSet::new();
         let mut steps: Vec<(&String, Bounds)> = Vec::with_capacity(self.operations.len());
+        assert(seen.deep_view() =~= Set::<Seq<char>>::empty());
+        assert(seen.deep_view().intersect(overrides.dom()) =~= Set::<Seq<char>>::empty());
+        let mut used_overrides = 0usize;
         let mut i = 0;
         while i < self.operations.len()
             invariant
+                i <= names.len(), names == self.names(), names.len() > 0,
                 error@ == "E_EXECUTION_PLAN: invalid operations or bounds"@,
-                i <= self.operations@.len(),
-                self.operations@.len() > 0,
-                default == self.default_bounds(),
-                default.valid(),
-                vstd::laws_cmp::obeys_cmp::<String>(),
-                vstd::laws_cmp::obeys_cmp::<&String>(),
-                steps@.len() == i,
+                default == self.default_bounds(), default.valid(),
+                vstd::laws_cmp::obeys_cmp::<String>(), vstd::laws_cmp::obeys_cmp_deep_eq::<String>(),
+                vstd::laws_cmp::obeys_cmp::<&String>(), vstd::laws_cmp::obeys_cmp_deep_eq::<&String>(),
+                vstd::std_specs::btree::btree_set_inv(&seen),
+                vstd::std_specs::btree::btree_map_inv(&self.operation_bounds),
+                overrides == self.operation_bounds.deep_view(),
+                seen.deep_view() == names.take(i as int).to_set(),
+                names.take(i as int).no_duplicates(),
+                used_overrides == seen.deep_view().intersect(overrides.dom()).len(),
+                used_overrides <= i, steps@.len() == i,
+                forall|j: int| 0 <= j < i ==> (#[trigger] names[j]).len() > 0,
                 forall|j: int| 0 <= j < i ==> *(#[trigger] steps@[j]).0 == self.operations@[j]
                     && steps@[j].1 == self.bounds_for(self.operations@[j]) && steps@[j].1.valid(),
-                forall|j: int| 0 <= j < i ==> (#[trigger] self.operations@[j])@.len() > 0,
-                self.operations@.take(i as int).no_duplicates(),
-                forall|name: &String| #[trigger] seen@.contains(name) ==
-                    self.operations@.take(i as int).contains(*name),
-            decreases self.operations@.len() - i,
+            decreases names.len() - i,
         {
             let name = &self.operations[i];
+            assert(names[i as int] == name@);
             if name.as_str().is_empty() {
-                assert(self.operations@[i as int]@.len() == 0);
+                assert(names[i as int].len() == 0);
                 return Err(error);
             }
-            let ghost before = seen@;
+            let ghost prefix = names.take(i as int);
+            let ghost before = seen.deep_view();
             if !seen.insert(name) {
-                assert(self.operations@.take(i as int).contains(*name));
-                assert(!self.operations@.no_duplicates());
+                assert(prefix.contains(name@));
+                let ghost j = choose|j: int| 0 <= j < prefix.len() && prefix[j] == name@;
+                assert(names[j] == names[i as int]);
+                assert(!names.no_duplicates());
                 return Err(error);
+            }
+            proof {
+                prefix.lemma_push_to_set_commute(name@);
+                assert(names.take(i as int + 1) =~= prefix.push(name@));
             }
             let bounds = match self.operation_bounds.get(name) {
                 Some(bounds) => {
-                    if !bounds.admissible() {
-                        assert(self.operation_bounds@[*name] == *bounds);
-                        return Err(error);
-                    }
+                    if !bounds.admissible() { return Err(error); }
+                    assert(seen.deep_view().intersect(overrides.dom()) =~=
+                        before.intersect(overrides.dom()).insert(name@));
+                    used_overrides += 1;
                     *bounds
                 },
-                None => default,
+                None => {
+                    assert(seen.deep_view().intersect(overrides.dom()) =~=
+                        before.intersect(overrides.dom()));
+                    default
+                },
             };
-            assert(self.operations@.take((i + 1) as int) =~=
-                self.operations@.take(i as int).push(*name));
-            proof {
-                let prefix = self.operations@.take(i as int);
-                prefix.lemma_push_to_set_commute(*name);
-                let next_prefix = self.operations@.take(i as int + 1);
-                assert forall|key: &String| #[trigger] seen@.contains(key) ==
-                    next_prefix.contains(*key) by {
-                    assert(before.contains(key) == prefix.contains(*key));
-                    assert((key == name) == (*key == *name));
-                    assert(seen@.contains(key) == (before.contains(key) || key == name));
-                    assert(next_prefix.to_set().contains(*key) ==
-                        (prefix.to_set().contains(*key) || *key == *name));
-                    assert(prefix.to_set().contains(*key) == prefix.contains(*key));
-                    assert(next_prefix.to_set().contains(*key) == next_prefix.contains(*key));
-                }
-            }
             steps.push((name, bounds));
             i += 1;
         }
-        assert(self.operations@.take(i as int) =~= self.operations@);
-        let mut overrides = self.operation_bounds.iter();
-        let ghost entries = overrides@.1;
-        loop
-            invariant
-                error@ == "E_EXECUTION_PLAN: invalid operations or bounds"@,
-                self.operations@.len() > 0,
-                default == self.default_bounds(),
-                default.valid(),
-                vstd::laws_cmp::obeys_cmp::<String>(),
-                vstd::laws_cmp::obeys_cmp::<&String>(),
-                self.operations@.no_duplicates(),
-                steps@.len() == self.operations@.len(),
-                forall|j: int| 0 <= j < steps@.len() ==>
-                    *(#[trigger] steps@[j]).0 == self.operations@[j]
-                    && steps@[j].1 == self.bounds_for(self.operations@[j]) && steps@[j].1.valid(),
-                forall|j: int| 0 <= j < self.operations@.len() ==> (#[trigger] self.operations@[j])@.len() > 0,
-                forall|name: &String| #[trigger] seen@.contains(name) == self.operations@.contains(*name),
-                0 <= overrides@.0 <= entries.len(),
-                overrides@.1 == entries,
-                entries.to_set() == self.operation_bounds@.kv_pairs(),
-                forall|j: int| 0 <= j < overrides@.0 ==> self.operations@.contains((#[trigger] entries[j]).0),
-            decreases entries.len() - overrides@.0 + 1,
-        {
-            match overrides.next() {
-                Some((name, _)) => {
-                    if !seen.contains(&name) {
-                        assert(self.operation_bounds@.contains_key(*name));
-                        return Err(error);
-                    }
-                },
-                None => {
-                    assert forall|name: String| #[trigger] self.operation_bounds@.contains_key(name)
-                        implies self.operations@.contains(name) && self.operation_bounds@[name].valid() by {
-                        let entry = (name, self.operation_bounds@[name]);
-                        assert(entries.to_set().contains(entry));
-                        let j = choose|j: int| 0 <= j < entries.len() && entries[j] == entry;
-                        let k = choose|k: int| 0 <= k < self.operations@.len() && self.operations@[k] == name;
-                        assert(steps@[k].1.valid());
-                    }
-                    return Ok(steps);
-                },
+        assert(names.take(i as int) =~= names);
+        let ghost used = seen.deep_view().intersect(overrides.dom());
+        assert(used.subset_of(overrides.dom()));
+        proof {
+            let dom = self.operation_bounds@.dom();
+            let view = |key: String| key.deep_view();
+            vstd::std_specs::btree::lemma_btree_map_deepview_dom(self.operation_bounds);
+            assert forall|a: String, b: String| dom.contains(a) && dom.contains(b) && view(a) == view(b)
+                implies a == b by {
+                assert(vstd::std_specs::cmp::OrdSpec::cmp_spec(&a, &b) is Equal);
+            }
+            vstd::set_lib::lemma_map_size(dom, overrides.dom(), view);
+        }
+        if used_overrides != self.operation_bounds.len() {
+            assert(!overrides.dom().subset_of(names.to_set())) by {
+                if overrides.dom().subset_of(names.to_set()) {
+                    assert(used =~= overrides.dom());
+                }
+            }
+            return Err(error);
+        }
+        proof {
+            assert(used == overrides.dom()) by {
+                vstd::set_lib::lemma_subset_equality(used, overrides.dom());
+            }
+            assert forall|id: Seq<char>| #[trigger] overrides.contains_key(id) implies overrides[id].valid() by {
+                assert(names.to_set().contains(id));
+                let ghost j = choose|j: int| 0 <= j < names.len() && names[j] == id;
+                assert(steps@[j].1.valid());
             }
         }
+        Ok(steps)
     }
 }
 }

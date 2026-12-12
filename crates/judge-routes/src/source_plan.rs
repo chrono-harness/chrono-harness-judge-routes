@@ -1,7 +1,6 @@
 //! Project route declarations onto the verifier's fixed-endpoint coverage query.
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;
-use vstd::contrib::exec_spec::ExecSpecEq;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -33,10 +32,10 @@ pub fn bind_coverage_reply<T>(previous: Option<&str>, candidate: &str, reply: Re
 {
     let matches_previous = match (previous, &reply.previous) {
         (None, None) => true,
-        (Some(expected), Some(reported)) => <&str>::exec_eq(expected, reported.as_str()),
+        (Some(expected), Some(reported)) => str::eq(expected, reported.as_str()),
         _ => false,
     };
-    if matches_previous && <&str>::exec_eq(candidate, reply.candidate.as_str()) {
+    if matches_previous && str::eq(candidate, reply.candidate.as_str()) {
         Ok(reply)
     } else {
         Err("E_GIT_FACTS: source coverage endpoint identity mismatch")

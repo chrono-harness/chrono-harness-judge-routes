@@ -50,6 +50,8 @@ fn default_and_override_limits_resolve_before_method_lookup()
     use std::collections::BTreeMap;
     broadcast use vstd::string::group_string_axioms;
     proof {
+        reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
+        reveal(vstd::laws_cmp::obeys_cmp_ord);
         reveal_strlit("compile");
         reveal_strlit("check");
     }
@@ -69,9 +71,17 @@ fn default_and_override_limits_resolve_before_method_lookup()
         assert(compile@ != check@);
         assert(plan.operations@ =~= seq![compile, check]);
     }
+    proof {
+        vstd::std_specs::btree::lemma_btree_map_deepview_dom(plan.operation_bounds);
+        assert(plan.operation_bounds.deep_view().dom() =~= Set::<Seq<char>>::empty());
+        assert(vstd::laws_cmp::obeys_cmp_deep_eq::<String>());
+    }
     plan.operation_bounds.insert(check, Bounds { timeout_seconds: u64::MAX, output_limit_bytes: 67_108_864 });
     proof {
-        assert(plan.operations@.no_duplicates());
+        assert(plan.names() =~= seq![compile@, check@]);
+        assert(plan.names().to_set() =~= Set::empty().insert(compile@).insert(check@));
+        assert(plan.operation_bounds.deep_view().dom() =~= Set::empty().insert(check@));
+        assert(plan.names().no_duplicates());
         assert(plan.valid_steps());
     }
     match plan.steps() {
@@ -81,14 +91,15 @@ fn default_and_override_limits_resolve_before_method_lookup()
             expect(steps[1].1.timeout_seconds == u64::MAX);
             expect(steps[1].1.output_limit_bytes == 67_108_864);
         },
-        Err(_) => panic!(),
+        Err(_) => { panic!(); },
     }
 
     plan.output_limit_bytes = 0;
     expect(plan.steps().is_err());
     plan.output_limit_bytes = 1;
     plan.operations.push(compile);
-    assert(plan.operations@[0] == plan.operations@[2]);
+    assert(plan.names()[0] == plan.names()[2]);
+    assert(!plan.names().no_duplicates());
     expect(plan.steps().is_err());
 }
 
