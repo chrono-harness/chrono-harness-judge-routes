@@ -46,6 +46,10 @@ pub fn native_check_script() -> &'static str {
     include_str!("../../../check.sh")
 }
 
+pub fn native_check_recipe() -> &'static str {
+    include_str!("../../../.chrono-harness/ci/native-check.json")
+}
+
 #[cfg(verus_keep_ghost)]
 fn scoped_run_requires_an_original_run_and_a_derived_directory(
     report: &str, digest: &str, identity: &u64,
@@ -740,6 +744,12 @@ fn native_check_matches_the_compiled_host_input() {
         std::fs::read(&deployed)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", deployed.display())),
         native_check_script().as_bytes()
+    );
+    let request = deployed.with_file_name(".chrono-harness/ci/native-check.json");
+    assert_eq!(
+        std::fs::read(&request)
+            .unwrap_or_else(|error| panic!("cannot read {}: {error}", request.display())),
+        native_check_recipe().as_bytes()
     );
 }
 

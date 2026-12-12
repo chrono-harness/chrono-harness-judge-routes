@@ -126,6 +126,10 @@
         {
           "kind": "test-execution",
           "to": "test:judge-routes-tests"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "file:check.sh"
         }
       ],
       "verification": {
@@ -142,6 +146,10 @@
         {
           "kind": "test-execution",
           "to": "test:judge-routes-tests"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "file:check.sh"
         }
       ],
       "verification": {
@@ -718,6 +726,26 @@
       "surface": "documentation",
       "cost": "unmeasured",
       "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".chrono-harness/ci/native-check.json",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:check.sh"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:judge-routes-tests"
+        }
+      ],
       "verification": {
         "role": "data",
         "roots": []
