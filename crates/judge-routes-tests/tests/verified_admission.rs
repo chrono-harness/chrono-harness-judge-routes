@@ -119,6 +119,7 @@ fn documented_commands_and_arity(name: &str, extra: bool) {
             || name@ == "retained-tool-v1"@
             || name@ == "check-plan-v1"@
             || name@ == "dispatch-plan-v1"@
+            || name@ == "plan-concepts-v1"@
             || name@ == "check-scoped-plan-v1"@
             || name@ == "scoped-operations-v1"@
             || name@ == "prepare-scoped-plan-v1"@;
@@ -143,6 +144,7 @@ fn documented_commands_and_arity(name: &str, extra: bool) {
                 Query::RetainedTool => assert(name@ == "retained-tool-v1"@),
                 Query::CheckPlan => assert(name@ == "check-plan-v1"@),
                 Query::DispatchPlan => assert(name@ == "dispatch-plan-v1"@),
+                Query::PlanConcepts => assert(name@ == "plan-concepts-v1"@),
                 Query::ScopedPlan => assert(name@ == "check-scoped-plan-v1"@),
                 Query::ScopedOperations => assert(name@ == "scoped-operations-v1"@),
                 Query::PrepareScopedPlan => assert(name@ == "prepare-scoped-plan-v1"@),
@@ -734,6 +736,82 @@ fn plan_identity_accepts_the_largest_admitted_timeout() {
         operation.output_limit_bytes
     ));
     digest(&operation).expect("each admitted operation must have a plan identity");
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn plan_concepts_keep_stage_waits_separate_from_observed_tools() {
+    use serde_json::{Value, json};
+    let commit = "a".repeat(40);
+    let tool_hash = "b".repeat(64);
+    let op = |name: &str, predecessors: &[&str]| {
+        json!({
+            "method":{"owner":"script:tool","operation":name,"tool":"tool","argv":[]},
+            "timeout_seconds":20,"output_limit_bytes":4096,"predecessors":predecessors
+        })
+    };
+    let mut plan = json!({
+        "schema":"chrono-execution-plan/v2","binding":{"candidate":commit},
+        "root":"/fixture","environment":{},
+        "selected":{"test:tool":{"operations":["build","check"],"timeout_seconds":20,"output_limit_bytes":4096}},
+        "operations":[op("build",&[]),op("check",&["build"])],
+        "tools":{"tool":{"program":"tool","path":"/bin/tool","basename":"tool","sha256":tool_hash,
+           "version":{"argv":["/bin/tool","--version"],"cwd":"/fixture","environment":{},
+           "environment_digest":library::digest(&json!({})).unwrap(),"stdin_sha256":"","stdout_bytes":[49],"stderr_bytes":[],
+           "stdout_complete":true,"stderr_complete":true,"stdout_sha256":library::sha256(b"1"),
+           "stderr_sha256":library::sha256(b""),"failure":null,"exit_code":0,"owned_work_joined":true,
+           "stdout":"1","stderr":"","executable":"/bin/tool","sha256":tool_hash}}},
+        "scheduling":{"max_running":1,"resources":[],"claims":{
+            "build":{"resources":[],"outputs":["out/tool"]},"check":{"resources":[],"outputs":[]}}}
+    });
+    plan["identity"] = json!(library::digest(&plan).unwrap());
+    let request = json!({"repository":"chrono-harness/chrono-harness-judge-routes",
+        "commit":commit,"plan":plan,"stages":[{"operation":"build","stage":"compile"},
+        {"operation":"check","stage":"test"}]});
+    let query = |value: &Value| library::plan_query::plan_concepts(value.to_string().as_bytes());
+    let graph = query(&request).unwrap();
+    assert_eq!(graph["schema"], "chrono-concepts/v1");
+    let waits: Vec<_> = graph["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "waits")
+        .collect();
+    assert_eq!(waits.len(), 1);
+    assert!(
+        waits[0]["from"]
+            .as_str()
+            .unwrap()
+            .contains(":operation:test:")
+    );
+    assert!(
+        waits[0]["to"]
+            .as_str()
+            .unwrap()
+            .contains(":operation:compile:")
+    );
+    assert!(waits[0]["source"].as_str().unwrap().contains("out/tool"));
+    assert!(
+        graph["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|node| node["stage"] == "available" && node["instance"] == tool_hash)
+    );
+
+    let mut missing = request.clone();
+    missing["stages"].as_array_mut().unwrap().remove(0);
+    assert!(query(&missing).is_err());
+    let mut wrong = request.clone();
+    wrong["commit"] = json!("c".repeat(40));
+    assert!(query(&wrong).is_err());
+    let mut absent = request.clone();
+    let mut changed = absent["plan"].clone();
+    changed["operations"][1]["predecessors"] = json!(["not-built"]);
+    changed.as_object_mut().unwrap().remove("identity");
+    changed["identity"] = json!(library::digest(&changed).unwrap());
+    absent["plan"] = changed;
+    assert!(query(&absent).is_err());
 }
 
 #[cfg(not(verus_keep_ghost))]

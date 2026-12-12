@@ -22,6 +22,7 @@ pub enum Query {
     RetainedTool,
     CheckPlan,
     DispatchPlan,
+    PlanConcepts,
     ScopedPlan,
     ScopedOperations,
     PrepareScopedPlan,
@@ -45,6 +46,7 @@ pub open spec fn query_name(query: Query) -> Seq<char> {
         Query::RetainedTool => "retained-tool-v1"@,
         Query::CheckPlan => "check-plan-v1"@,
         Query::DispatchPlan => "dispatch-plan-v1"@,
+        Query::PlanConcepts => "plan-concepts-v1"@,
         Query::ScopedPlan => "check-scoped-plan-v1"@,
         Query::ScopedOperations => "scoped-operations-v1"@,
         Query::PrepareScopedPlan => "prepare-scoped-plan-v1"@,
@@ -66,6 +68,7 @@ pub open spec fn known(name: Seq<char>) -> bool {
         || name == "retained-tool-v1"@
         || name == "check-plan-v1"@
         || name == "dispatch-plan-v1"@
+        || name == "plan-concepts-v1"@
         || name == "check-scoped-plan-v1"@
         || name == "scoped-operations-v1"@
         || name == "prepare-scoped-plan-v1"@
@@ -96,6 +99,7 @@ pub fn command(name: &str, extra: bool) -> (choice: Command)
         reveal_strlit("retained-tool-v1");
         reveal_strlit("check-plan-v1");
         reveal_strlit("dispatch-plan-v1");
+        reveal_strlit("plan-concepts-v1");
         reveal_strlit("check-scoped-plan-v1");
         reveal_strlit("scoped-operations-v1");
         reveal_strlit("prepare-scoped-plan-v1");
@@ -128,6 +132,8 @@ pub fn command(name: &str, extra: bool) -> (choice: Command)
         Query::CheckPlan
     } else if str::eq(name, "dispatch-plan-v1") {
         Query::DispatchPlan
+    } else if str::eq(name, "plan-concepts-v1") {
+        Query::PlanConcepts
     } else if str::eq(name, "check-scoped-plan-v1") {
         Query::ScopedPlan
     } else if str::eq(name, "scoped-operations-v1") {
@@ -209,6 +215,7 @@ fn main() -> std::process::ExitCode {
         ),
         Query::ScopedPlan => write_reply(plan_query::check_scoped_plan(input), output),
         Query::DispatchPlan => write_reply(plan_query::dispatch_plan(input), output),
+        Query::PlanConcepts => write_reply(plan_query::plan_concepts(input), output),
         Query::CheckPlan => write_reply(plan_query::check_plan(input), output),
         Query::UnitAssignments => write_reply(plan_query::check_unit_assignments(input), output),
         Query::UnitDeclarations => write_reply(plan_query::unit_declarations(input), output),
