@@ -5,7 +5,7 @@
     {
       "id": "judge-routes/plan-concepts",
       "title": "将固定执行计划中的工具和等待关系交给概念图",
-      "behavior": "plan-concepts-v1 读取已有执行计划及宿主的阶段声明，在候选和操作覆盖核对后输出 chrono-concepts/v1 片段。",
+      "behavior": "plan-concepts-v1 读取已有执行计划及宿主的阶段声明，在候选和操作覆盖核对后输出 chrono-concepts/v1 片段。只读图保留实际版本与 expected_version 承诺的区别。显式 null 可记录无版本承诺的观察，版本字符串必须匹配；路径、摘要、调用和输出字节仍须匹配。原执行和收集校验不变。",
       "acceptance": [
         "消费者通过 consumes 引用按摘要区分的已观察工具，使用已有工具不会新增等待边。",
         "每条 waits 边从消费者指向实际前驱，含两端阶段、固定计划身份、生产操作位置和可用的产物声明。",

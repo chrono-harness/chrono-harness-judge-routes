@@ -808,6 +808,20 @@ fn plan_concepts_keep_stage_waits_separate_from_observed_tools() {
         json!([{"id":"tool","program":"tool","version_argv":["--version"],"expected_version":"1"}]);
     let query = |value: &Value| library::plan_query::plan_concepts(value.to_string().as_bytes());
     let graph = query(&request).unwrap();
+    assert_eq!(graph["nodes"][1]["expected_version"], "1");
+    let mut unpinned = request.clone();
+    unpinned["declarations"][0]["expected_version"] = Value::Null;
+    let observed = query(&unpinned).unwrap();
+    assert_eq!(observed["nodes"][1]["version"], "1");
+    assert_eq!(
+        observed["nodes"][1].get("expected_version"),
+        Some(&Value::Null)
+    );
+    let mut malformed = unpinned.clone();
+    malformed["declarations"][0]["expected_version"] = json!(false);
+    assert!(query(&malformed).is_err());
+    unpinned["declarations"][0]["version_argv"] = json!(["--wrong"]);
+    assert!(query(&unpinned).is_err());
     assert_eq!(graph["schema"], "chrono-concepts/v1");
     let waits: Vec<_> = graph["edges"]
         .as_array()
