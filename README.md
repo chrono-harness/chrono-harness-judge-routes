@@ -4,7 +4,7 @@
 
 ## 查询实际等待关系
 
-运行 `chrono-judge-routes plan-concepts-v1`，从标准输入读取一个 JSON 对象。传入仓库全名 `repository`、候选完整提交 `commit`、已有执行计划 `plan` 和宿主声明的 `stages` 数组。每项以 `operation` 和 `stage` 指定计划内一项操作及其阶段，例如 `{"operation":"check","stage":"test"}`。每项操作恰好出现一次。调用方负责提供该计划所属仓库和阶段声明。
+运行 `chrono-judge-routes plan-concepts-v1`，从标准输入读取一个 JSON 对象。传入仓库全名 `repository`、候选完整提交 `commit`、已有执行计划 `plan`、工具原登记数组 `declarations` 和宿主声明的 `stages` 数组。工具按 `id` 查找原登记的 `program`、`version_argv` 和 `expected_version`。阶段按 `operation` 和 `stage` 指定，例如 `{"operation":"check","stage":"test"}`。每项操作恰好出现一次。调用方负责提供该计划所属仓库和登记来源。
 
 程序核对计划身份、候选、选中操作、前驱、调度和工具回执，不执行任何业务进程。成功时退出 0，标准输出为 `chrono-concepts/v1`，可作为 `chrono-spec graph --fragment` 的输入。缺工具观察的全局声明、错候选和漏登操作会报错，退出 2。
 

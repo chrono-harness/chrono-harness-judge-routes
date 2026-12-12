@@ -768,6 +768,9 @@ fn plan_concepts_keep_stage_waits_separate_from_observed_tools() {
     let request = json!({"repository":"chrono-harness/chrono-harness-judge-routes",
         "commit":commit,"plan":plan,"stages":[{"operation":"build","stage":"compile"},
         {"operation":"check","stage":"test"}]});
+    let mut request = request;
+    request["declarations"] =
+        json!([{"id":"tool","program":"tool","version_argv":["--version"],"expected_version":"1"}]);
     let query = |value: &Value| library::plan_query::plan_concepts(value.to_string().as_bytes());
     let graph = query(&request).unwrap();
     assert_eq!(graph["schema"], "chrono-concepts/v1");
@@ -802,6 +805,9 @@ fn plan_concepts_keep_stage_waits_separate_from_observed_tools() {
     let mut missing = request.clone();
     missing["stages"].as_array_mut().unwrap().remove(0);
     assert!(query(&missing).is_err());
+    let mut wrong = request.clone();
+    wrong["declarations"][0]["expected_version"] = json!("2");
+    assert!(query(&wrong).is_err());
     let mut wrong = request.clone();
     wrong["commit"] = json!("c".repeat(40));
     assert!(query(&wrong).is_err());

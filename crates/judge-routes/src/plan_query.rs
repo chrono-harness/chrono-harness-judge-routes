@@ -331,6 +331,7 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
         repository: String,
         commit: String,
         plan: Execution,
+        declarations: Vec<Value>,
         stages: Vec<Stage>,
     }
     let q: Query = serde_json::from_reader(input).map_err(|e| e.to_string())?;
@@ -403,16 +404,21 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
             if tool.sha256.len() != 64 || !lower_hex(&tool.sha256) {
                 return Err(format!("E_TOOL_BINDING: invalid digest {key}"));
             }
+            let declarations: Vec<_> = q.declarations.iter().filter(|d| d["id"] == *key).collect();
+            let Some(&declared) = crate::verified_admission::unique_action(&declarations) else {
+                return Err(format!("E_ROUTE_AMBIGUOUS: tool {key}"));
+            };
+            let argv: Vec<String> = serde_json::from_value(declared["version_argv"].clone())
+                .map_err(|e| e.to_string())?;
             crate::validate_retained_tool(
                 tool,
-                &tool.program,
-                tool.version
-                    .argv
-                    .get(1..)
-                    .ok_or("E_TOOL_BINDING: missing invocation")?,
+                declared["program"]
+                    .as_str()
+                    .ok_or("E_TOOL_BINDING: tool program")?,
+                &argv,
                 &plan.environment,
                 &plan.root,
-                None,
+                declared["expected_version"].as_str(),
             )?;
             nodes.push(
                 json!({"kind":"artifact","stage":"available","instance":tool.sha256,
