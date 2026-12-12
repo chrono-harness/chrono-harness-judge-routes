@@ -11,6 +11,9 @@ use verus_builtin_macros::verus;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, vpanic as panic};
 
+#[path = "support/process.rs"]
+mod fixture_process;
+
 #[path = "../examples/release_observation.rs"]
 mod release_observation;
 
@@ -28,6 +31,15 @@ use policy::source_plan::{Reply, bind_coverage_reply};
 mod host_adapters;
 
 verus! {
+
+#[cfg_attr(not(verus_keep_ghost), test)]
+fn cargo_fixture_path_or_binary_sibling() {
+    let absolute = "/build/profile/chrono-judge-routes-test-tool";
+    let cargo = fixture_process::fixture_target(Some(absolute));
+    if !str::eq(cargo, absolute) { panic!("expected Cargo's target"); }
+    let sibling = fixture_process::fixture_target(None);
+    if !str::eq(sibling, "chrono-judge-routes-test-tool") { panic!("expected sibling"); }
+}
 
 /// The deployed check is an input of this proof and its native consumer.
 pub fn native_check_script() -> &'static str {
