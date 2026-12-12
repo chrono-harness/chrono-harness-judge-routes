@@ -2,9 +2,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;
-use vstd::contrib::exec_spec::ExecSpecEq;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use vstd::std_specs::{
+    btree::{btree_map_inv, btree_set_inv},
+    iter::IteratorSpec,
+};
+#[cfg(not(verus_keep_ghost))]
+use vstd::{prelude::Ghost, set::Set, view::DeepView};
 
 #[cfg(verus_keep_ghost)]
 #[path = "lib.rs"]
@@ -79,19 +85,22 @@ pub fn runner_response(success: bool, stdout: Vec<u8>, stderr: Vec<u8>, sent: Re
 }
 
 /// Admit each claimed priority ID at the rank given by its registration order.
-pub fn record_priority<K: Ord>(ranks: &mut BTreeMap<K, usize>, id: K, name: &[u8], claimed: bool, rank: usize)
+pub fn record_priority<K: Ord + DeepView>(ranks: &mut BTreeMap<K, usize>, id: K, name: &[u8], claimed: bool, rank: usize)
     -> (fresh: bool)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures
-        fresh == (claimed && name.len() > 0 && !name@.contains(0u8) && !old(ranks)@.contains_key(id)),
-        ranks@ == (if claimed && name.len() > 0 && !name@.contains(0u8) {
-            old(ranks)@.insert(id, rank)
-        } else { old(ranks)@ }),
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_map_inv(old(ranks)),
+    ensures btree_map_inv(final(ranks)),
+        fresh == (claimed && name.len() > 0 && !name@.contains(0u8) && !old(ranks).deep_view().contains_key(id.deep_view())),
+        final(ranks).deep_view() == (if claimed && name.len() > 0 && !name@.contains(0u8) {
+            old(ranks).deep_view().insert(id.deep_view(), rank)
+        } else { old(ranks).deep_view() }),
 {
     if !claimed || name.len() == 0 { return false; }
     let mut i = 0;
     while i < name.len()
         invariant i <= name.len(), forall|j: int| 0 <= j < i ==> name@[j] != 0u8,
+            ranks == old(ranks), btree_map_inv(ranks),
+            vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
         decreases name.len() - i,
     {
         if name[i] == 0 {
@@ -105,48 +114,81 @@ pub fn record_priority<K: Ord>(ranks: &mut BTreeMap<K, usize>, id: K, name: &[u8
 }
 
 /// Stable sorting keeps equal keys (the unranked suffix) in plan order.
-pub fn priority_key<K: Ord>(ranks: &BTreeMap<K, usize>, id: &K) -> (key: usize)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures key == (if ranks@.contains_key(*id) { ranks@[*id] } else { usize::MAX }),
+pub fn priority_key<K: Ord + DeepView>(ranks: &BTreeMap<K, usize>, id: &K) -> (key: usize)
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_map_inv(ranks),
+    ensures key == (if ranks.deep_view().contains_key(id.deep_view()) { ranks.deep_view()[id.deep_view()] } else { usize::MAX }),
 {
     match ranks.get(id) { Some(rank) => *rank, None => usize::MAX }
 }
 
-pub fn insert_once<K: Ord>(seen: &mut BTreeSet<K>, id: K) -> (fresh: bool)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures seen@ == old(seen)@.insert(id), fresh == !old(seen)@.contains(id),
+pub fn insert_once<K: Ord + DeepView>(seen: &mut BTreeSet<K>, id: K) -> (fresh: bool)
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_set_inv(old(seen)),
+    ensures btree_set_inv(final(seen)), final(seen).deep_view() == old(seen).deep_view().insert(id.deep_view()),
+        fresh == !old(seen).deep_view().contains(id.deep_view()),
 {
     seen.insert(id)
 }
 
-pub fn predecessors_ready<K: Ord>(required: &BTreeSet<K>, finished: &BTreeSet<K>) -> (ready: bool)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures ready == required@.subset_of(finished@),
+/// Check each original set member against a collection's lookup operation.
+pub(crate) fn members_in<K: Ord + DeepView, F: Fn(&K) -> bool>(
+    members: &BTreeSet<K>, Ghost(domain): Ghost<Set<K::V>>, contains: F,
+) -> (all: bool)
+    requires vstd::laws_cmp::obeys_cmp::<K>(), btree_set_inv(members),
+        forall|k: &K| contains.requires((k,)),
+        forall|k: &K, answer: bool| #[trigger] contains.ensures((k,), answer)
+            ==> answer == domain.contains(k.deep_view()),
+    ensures all == members.deep_view().subset_of(domain),
 {
-    broadcast use vstd::std_specs::btree::axiom_set_contains_deref_key;
-    let mut items = required.iter();
+    broadcast use vstd::set::Set::lemma_map_contains;
+    let mut items = members.iter();
+    let ghost original = items.remaining();
+    let ghost mut index: int = 0;
     loop
-        invariant vstd::laws_cmp::obeys_cmp::<K>(), items@.1.to_set() == required@,
-            0 <= items@.0 <= items@.1.len(),
-            forall|i: int| 0 <= i < items@.0 ==> finished@.contains(#[trigger] items@.1[i]),
-        decreases items@.1.len() - items@.0 + 1,
+        invariant
+            items.remaining() == original.skip(index), 0 <= index <= original.len(),
+            original.unref().to_set() == members@,
+            forall|j: int| 0 <= j < index ==> domain.contains((#[trigger] original[j]).deep_view()),
+            forall|k: &K| contains.requires((k,)),
+            forall|k: &K, answer: bool| #[trigger] contains.ensures((k,), answer)
+                ==> answer == domain.contains(k.deep_view()),
+        decreases original.len() - index,
     {
-        let item = match items.next() {
-            Some(item) => item,
+        match items.next() {
+            Some(item) => {
+                assert(*item == original.unref()[index]);
+                assert(members@.contains(*item));
+                if !contains(item) {
+                    assert(members.deep_view().contains(item.deep_view()));
+                    return false;
+                }
+                assert(items.remaining() =~= original.skip(index + 1));
+                proof { index = index + 1; }
+            },
             None => {
-                assert forall|key: K| #[trigger] required@.contains(key)
-                    implies finished@.contains(key) by {
-                    let index = choose|i: int| 0 <= i < items@.1.len() && items@.1[i] == key;
+                assert forall|id: K::V| #[trigger] members.deep_view().contains(id)
+                    implies domain.contains(id) by {
+                    let key = choose|k: K| #[trigger] members@.contains(k) && k.deep_view() == id;
+                    let j = choose|j: int| 0 <= j < original.len() && original.unref()[j] == key;
+                    assert(*original[j] == key);
                 }
                 return true;
-            }
-        };
-        if !finished.contains(item) {
-            assert(required@.contains(*item));
-            return false;
+            },
         }
     }
 }
+
+pub fn predecessors_ready<K: Ord + DeepView>(required: &BTreeSet<K>, finished: &BTreeSet<K>) -> (ready: bool)
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_set_inv(required), btree_set_inv(finished),
+    ensures ready == required.deep_view().subset_of(finished.deep_view()),
+{
+    members_in(required, Ghost(finished.deep_view()), |key: &K| -> (yes: bool)
+        ensures yes == finished.deep_view().contains(key.deep_view())
+    { finished.contains(key) })
+}
+
 
 /// A node carries its original operation data and the union of its declared predecessors.
 pub type OperationGraph<V> = BTreeMap<String, (V, BTreeSet<String>)>;
@@ -207,13 +249,67 @@ pub fn admit_method<'a, T>(id: &str, definitions: Option<&'a Vec<T>>)
     match definitions {
         None => Err(MethodIssue::Missing),
         Some(defs) => {
-            if defs.len() != 1 || <&str>::exec_eq(id, "validate.delta") {
+            if defs.len() != 1 || str::eq(id, "validate.delta") {
                 Err(MethodIssue::Ambiguous)
             } else {
                 Ok(&defs[0])
             }
         },
     }
+}
+
+pub open spec fn operation_graph_wf<V>(graph: &OperationGraph<V>) -> bool {
+    btree_map_inv(graph) && forall|id: String| #[trigger] graph@.contains_key(id)
+        ==> btree_set_inv(&graph@[id].1)
+}
+
+pub open spec fn operation_key<V>(graph: Map<String, V>, id: String) -> String {
+    if exists|k: String| #[trigger] graph.contains_key(k) && k@ == id@ {
+        choose|k: String| #[trigger] graph.contains_key(k) && k@ == id@
+    } else { id }
+}
+
+proof fn operation_name_equality()
+    requires vstd::laws_cmp::obeys_cmp::<String>(),
+    ensures vstd::laws_cmp::obeys_cmp_deep_eq::<String>(),
+{
+    reveal(vstd::laws_cmp::obeys_cmp_ord);
+    reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
+}
+
+pub proof fn stored_operation_key<V>(graph: &BTreeMap<String, V>, id: String)
+    requires btree_map_inv(graph), vstd::laws_cmp::obeys_cmp::<String>(),
+        graph@.contains_key(id),
+    ensures operation_key(graph@, id) == id,
+{
+    operation_name_equality();
+    assert(graph@.contains_key(operation_key(graph@, id)));
+}
+
+fn remove_operation_key<V>(graph: &mut BTreeMap<String, V>, id: &String) -> (out: Option<V>)
+    requires btree_map_inv(old(graph)), vstd::laws_cmp::obeys_cmp::<String>(),
+    ensures btree_map_inv(final(graph)),
+        final(graph)@ == old(graph)@.remove(operation_key(old(graph)@, *id)),
+        out == old(graph)@.get(operation_key(old(graph)@, *id)),
+{
+    broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+    proof { operation_name_equality(); }
+    let ghost before = *graph;
+    let ghost key = operation_key(before@, *id);
+    let out = graph.remove(id);
+    let ghost observed = out;
+    proof {
+        if let Some(value) = observed {
+            let removed = choose|k: String| #[trigger] before@.contains_key(k)
+                && vstd::std_specs::cmp::OrdSpec::cmp_spec(id, &k) is Equal && before@[k] == value
+                && graph@ == before@.remove(k);
+            assert(key == removed);
+        } else {
+            assert(!before@.contains_key(key));
+            assert(before@.remove(key) =~= before@);
+        }
+    }
+    out
 }
 
 /// A later declaration contributes one predecessor and cannot replace the retained method.
@@ -223,28 +319,41 @@ pub fn merge_operation<T>(
     declaration: (T, u64, usize),
     previous: Option<String>,
 ) -> (admitted: bool)
-    requires vstd::laws_cmp::obeys_cmp::<String>(),
-    ensures
-        admitted == (!old(graph)@.contains_key(id)
-            || (old(graph)@[id].0.1 == declaration.1 && old(graph)@[id].0.2 == declaration.2)),
-        !admitted ==> graph@ == old(graph)@,
-        admitted ==> graph@.dom() =~= old(graph)@.dom().insert(id),
-        admitted ==> forall|other: String| other != id && #[trigger] old(graph)@.contains_key(other)
-            ==> graph@[other] == old(graph)@[other],
-        admitted ==> graph@[id].0 == if old(graph)@.contains_key(id) { old(graph)@[id].0 } else { declaration },
-        admitted ==> graph@[id].1@ =~= {
-            let before = if old(graph)@.contains_key(id) { old(graph)@[id].1@ } else { Set::empty() };
-            match previous { Some(p) => before.insert(p), None => before }
-        },
+    requires vstd::laws_cmp::obeys_cmp::<String>(), operation_graph_wf(old(graph)),
+    ensures operation_graph_wf(final(graph)), ({
+        let before = old(graph)@;
+        let after = final(graph)@;
+        let key = operation_key(before, id);
+        let existed = before.contains_key(key);
+        &&& admitted == (!existed || (before[key].0.1 == declaration.1
+            && before[key].0.2 == declaration.2))
+        &&& before.contains_key(id) ==> key == id
+        &&& after.contains_key(id)
+        &&& after[id].0 == if existed { before[key].0 } else { declaration }
+        &&& after == before.remove(key).insert(id, after[id])
+        &&& !admitted ==> after[id] == before[key]
+        &&& admitted ==> after[id].1@ == {
+            let prior = if existed { before[key].1@ } else { Set::empty() };
+            match previous {
+                Some(p) if !operation_texts(prior).contains(p@) => prior.insert(p),
+                _ => prior,
+            }
+        }
+        &&& admitted ==> after[id].1.deep_view() =~= {
+            let prior = if existed { before[key].1.deep_view() } else { Set::empty() };
+            match previous { Some(p) => prior.insert(p@), None => prior }
+        }
+    }),
 {
-    broadcast use vstd::std_specs::btree::axiom_deref_key_removed;
-    broadcast use vstd::std_specs::btree::axiom_maps_deref_key_to_value;
-    let ghost before = graph@;
-    let (method, mut predecessors) = match graph.remove(&id) {
+    broadcast use vstd::std_specs::btree::lemma_btree_set_insert_ensures_if_obeys_cmp_deep_eq;
+    proof { operation_name_equality(); }
+    let ghost before = *graph;
+    let ghost key = operation_key(before@, id);
+    proof { if before@.contains_key(id) { stored_operation_key(&before, id); } }
+    let (method, mut predecessors) = match remove_operation_key(graph, &id) {
         Some(node) => {
             if node.0.1 != declaration.1 || node.0.2 != declaration.2 {
                 graph.insert(id, node);
-                assert(graph@ =~= before);
                 return false;
             }
             node
@@ -255,51 +364,68 @@ pub fn merge_operation<T>(
         predecessors.insert(predecessor);
     }
     graph.insert(id, (method, predecessors));
-    assert(graph@.dom() =~= before.dom().insert(id));
     true
 }
 
 fn first_ready<'a, V>(pending: &'a OperationGraph<V>, finished: &BTreeSet<String>)
     -> (ready: Option<&'a String>)
-    requires vstd::laws_cmp::obeys_cmp::<String>(),
+    requires vstd::laws_cmp::obeys_cmp::<String>(), operation_graph_wf(pending), btree_set_inv(finished),
     ensures match ready {
         Some(id) => {
             &&& pending@.contains_key(*id)
-            &&& pending@[*id].1@.subset_of(finished@)
+            &&& pending@[*id].1.deep_view().subset_of(finished.deep_view())
             &&& forall|other: String| #[trigger] pending@.contains_key(other)
-                && pending@[other].1@.subset_of(finished@) && other != *id ==>
+                && pending@[other].1.deep_view().subset_of(finished.deep_view()) && other != *id ==>
                     vstd::std_specs::cmp::OrdSpec::cmp_spec(id, &other) is Less
         },
         None => forall|id: String| #[trigger] pending@.contains_key(id) ==>
-            !pending@[id].1@.subset_of(finished@),
+            !pending@[id].1.deep_view().subset_of(finished.deep_view()),
     },
 {
     broadcast use vstd::std_specs::btree::axiom_key_obeys_cmp_spec_meaning;
     broadcast use vstd::std_specs::btree::axiom_increasing_seq_meaning;
     let mut entries = pending.iter();
-    let ghost rows = entries@.1;
+    proof { operation_name_equality(); }
+    let ghost rows = entries.remaining();
+    let ghost values = rows.unref();
+    let ghost mut position = 0int;
     loop
         invariant
             vstd::laws_cmp::obeys_cmp::<String>(),
-            entries@.1 == rows,
-            rows.to_set() == pending@.kv_pairs(),
-            vstd::std_specs::btree::increasing_seq(rows.map(|i: int, row: (String, (V, BTreeSet<String>))| row.0)),
-            0 <= entries@.0 <= rows.len(),
-            forall|i: int| 0 <= i < entries@.0 ==> !(#[trigger] rows[i]).1.1@.subset_of(finished@),
-        decreases rows.len() - entries@.0 + 1,
+            operation_graph_wf(pending), btree_set_inv(finished),
+            vstd::laws_cmp::obeys_cmp_deep_eq::<String>(),
+            entries.remaining() == rows.skip(position),
+            values == rows.unref(), values.to_set() == pending@.kv_pairs(),
+            vstd::std_specs::btree::increasing_seq(rows.map_values(|row: (&String, &(V, BTreeSet<String>))| *row.0)),
+            0 <= position <= rows.len(),
+            forall|i: int| 0 <= i < position ==> !(#[trigger] rows[i]).1.1.deep_view().subset_of(finished.deep_view()),
+        decreases rows.len() - position + 1,
     {
-        let ghost index = entries@.0;
+        let ghost index = position;
         match entries.next() {
             Some((id, (_, required))) => {
+                proof {
+                    rows.lemma_seq_skip_skip(position);
+                    assert(rows[index] == (id, &pending@[*id])) by {
+                        assert(values[index] == (*id, *rows[index].1));
+                        assert(values.to_set().contains(values[index]));
+                    }
+                    position = position + 1;
+                    assert(entries.remaining() =~= rows.skip(position));
+                }
+                assert(values.to_set().contains(values[index]));
+                assert(values[index].0 == *id && values[index].1.1 == *required);
+                assert(pending@.contains_pair(*id, values[index].1));
+                assert(btree_set_inv(required));
                 if predecessors_ready(required, finished) {
                     assert forall|other: String| #[trigger] pending@.contains_key(other)
-                        && pending@[other].1@.subset_of(finished@) && other != *id implies
+                        && pending@[other].1.deep_view().subset_of(finished.deep_view()) && other != *id implies
                             vstd::std_specs::cmp::OrdSpec::cmp_spec(id, &other) is Less by {
                         let item = (other, pending@[other]);
-                        assert(rows.to_set().contains(item));
-                        let j = choose|j: int| 0 <= j < rows.len() && rows[j] == item;
+                        assert(values.to_set().contains(item));
+                        let j = choose|j: int| 0 <= j < rows.len() && values[j] == item;
                         assert(j > index);
-                        let keys = rows.map(|i: int, row: (String, (V, BTreeSet<String>))| row.0);
+                        let keys = rows.map_values(|row: (&String, &(V, BTreeSet<String>))| *row.0);
                         assert(keys[index] == *id && keys[j] == other);
                     }
                     return Some(id);
@@ -307,10 +433,10 @@ fn first_ready<'a, V>(pending: &'a OperationGraph<V>, finished: &BTreeSet<String
             },
             None => {
                 assert forall|id: String| #[trigger] pending@.contains_key(id) implies
-                    !pending@[id].1@.subset_of(finished@) by {
+                    !pending@[id].1.deep_view().subset_of(finished.deep_view()) by {
                     let item = (id, pending@[id]);
-                    assert(rows.to_set().contains(item));
-                    let j = choose|j: int| 0 <= j < rows.len() && rows[j] == item;
+                    assert(values.to_set().contains(item));
+                    let j = choose|j: int| 0 <= j < rows.len() && values[j] == item;
                 }
                 return None;
             },
@@ -321,7 +447,7 @@ fn first_ready<'a, V>(pending: &'a OperationGraph<V>, finished: &BTreeSet<String
 /// Schedule the smallest ready key each time. A blocked remainder cannot be scheduled.
 pub fn order_operations<V>(graph: OperationGraph<V>)
     -> (result: Result<Vec<(String, (V, BTreeSet<String>))>, &'static str>)
-    requires vstd::laws_cmp::obeys_cmp::<String>(),
+    requires vstd::laws_cmp::obeys_cmp::<String>(), operation_graph_wf(&graph),
     ensures
         result matches Ok(ordered) ==> operation_ids(ordered@).to_set() =~= graph@.dom(),
         result matches Ok(ordered) ==> valid_operation_prefix(graph@, ordered@),
@@ -329,16 +455,18 @@ pub fn order_operations<V>(graph: OperationGraph<V>)
         result is Err ==> has_blocked_operations(graph@),
 {
     broadcast use vstd::std_specs::btree::axiom_key_obeys_cmp_spec_meaning;
-    broadcast use vstd::std_specs::btree::axiom_deref_key_removed;
-    broadcast use vstd::std_specs::btree::axiom_maps_deref_key_to_value;
+    proof { operation_name_equality(); }
     let ghost graph_view = graph@;
     let mut pending = graph;
     let mut ordered = Vec::new();
     let mut finished = BTreeSet::new();
+    broadcast use Set::lemma_map_contains;
     while pending.len() != 0
         invariant
             vstd::laws_cmp::obeys_cmp::<String>(),
-            graph_view == graph@,
+            graph_view == graph@, operation_graph_wf(&pending),
+            btree_set_inv(&finished), operation_graph_wf(&graph),
+            vstd::laws_cmp::obeys_cmp_deep_eq::<String>(),
             finished@ =~= operation_ids(ordered@).to_set(),
             finished@.subset_of(graph_view.dom()),
             valid_operation_prefix(graph_view, ordered@),
@@ -354,7 +482,7 @@ pub fn order_operations<V>(graph: OperationGraph<V>)
                 assert(!blocked.is_empty());
                 assert(graph_view.dom().difference(blocked) =~= finished@);
                 assert forall|id: String| #[trigger] blocked.contains(id) implies
-                    !graph_view[id].1@.subset_of(graph_view.dom().difference(blocked)) by {
+                    !graph_view[id].1.deep_view().subset_of(operation_texts(graph_view.dom().difference(blocked))) by {
                     assert(pending@.contains_key(id));
                 }
                 assert(blocked_operations(graph_view, blocked));
@@ -367,9 +495,17 @@ pub fn order_operations<V>(graph: OperationGraph<V>)
             },
         };
         let ghost before = pending@;
-        let node = pending.remove(&id).unwrap();
+        proof { stored_operation_key(&pending, id); }
+        let node = remove_operation_key(&mut pending, &id).unwrap();
         let ghost prefix = ordered@;
         let ghost placed = finished@;
+        assert(!finished.deep_view().contains(id@)) by {
+            if finished.deep_view().contains(id@) {
+                let key = choose|k: String| #[trigger] placed.contains(k) && k@ == id@;
+                assert(graph_view.contains_key(key) && graph_view.contains_key(id));
+                assert(key == id);
+            }
+        }
         finished.insert(id.clone());
         ordered.push((id, node));
         assert(operation_ids(ordered@) =~= operation_ids(prefix).push(id));
@@ -390,7 +526,7 @@ pub fn order_operations<V>(graph: OperationGraph<V>)
                     assert(ordered@[i] == (id, node));
                     assert(before.contains_key(id));
                     assert forall|other: String| #[trigger] graph_view.contains_key(other)
-                        && !placed.contains(other) && graph_view[other].1@.subset_of(placed)
+                        && !placed.contains(other) && graph_view[other].1.deep_view().subset_of(operation_texts(placed))
                         && other != id implies
                             vstd::std_specs::cmp::OrdSpec::cmp_spec(&id, &other) is Less by {
                         assert(before.contains_key(other));
@@ -411,6 +547,10 @@ pub fn order_operations<V>(graph: OperationGraph<V>)
     Ok(ordered)
 }
 
+pub open spec fn operation_texts(names: Set<String>) -> Set<Seq<char>> {
+    names.map(|id: String| id.deep_view())
+}
+
 #[verifier::opaque]
 pub open spec fn has_blocked_operations<V>(graph: Map<String, (V, BTreeSet<String>)>) -> bool {
     exists|blocked: Set<String>| #[trigger] blocked_operations(graph, blocked)
@@ -420,11 +560,11 @@ pub open spec fn blocked_operations<V>(graph: Map<String, (V, BTreeSet<String>)>
     &&& blocked.subset_of(graph.dom())
     &&& !blocked.is_empty()
     &&& forall|id: String| #[trigger] blocked.contains(id) ==>
-        !graph[id].1@.subset_of(graph.dom().difference(blocked))
+        !graph[id].1.deep_view().subset_of(operation_texts(graph.dom().difference(blocked)))
 }
 
 pub open spec fn operation_ids<V>(rows: Seq<(String, (V, BTreeSet<String>))>) -> Seq<String> {
-    rows.map(|i: int, row: (String, (V, BTreeSet<String>))| row.0)
+    rows.map_values(|row: (String, (V, BTreeSet<String>))| row.0)
 }
 
 pub open spec fn valid_operation_step<V>(
@@ -433,9 +573,9 @@ pub open spec fn valid_operation_step<V>(
     let (id, node) = rows[i];
     let before = operation_ids(rows).take(i).to_set();
     &&& graph.contains_key(id) && graph[id] == node
-    &&& !before.contains(id) && node.1@.subset_of(before)
+    &&& !before.contains(id) && node.1.deep_view().subset_of(operation_texts(before))
     &&& forall|other: String| #[trigger] graph.contains_key(other)
-        && !before.contains(other) && graph[other].1@.subset_of(before) && other != id ==>
+        && !before.contains(other) && graph[other].1.deep_view().subset_of(operation_texts(before)) && other != id ==>
             vstd::std_specs::cmp::OrdSpec::cmp_spec(&id, &other) is Less
 }
 
@@ -445,13 +585,13 @@ pub open spec fn valid_operation_prefix<V>(
     forall|i: int| 0 <= i < rows.len() ==> #[trigger] valid_operation_step(graph, rows, i)
 }
 
-pub fn apply_retirement<K: Ord, E>(selected: &mut BTreeSet<K>, result: Result<Option<K>, E>, deferred: bool)
+pub fn apply_retirement<K: Ord + DeepView, E>(selected: &mut BTreeSet<K>, result: Result<Option<K>, E>, deferred: bool)
     -> (out: Result<bool, E>)
-    requires vstd::laws_cmp::obeys_cmp::<K>(),
-    ensures match result {
-        Err(e) => out == Err::<bool, E>(e) && selected@ == old(selected)@,
-        Ok(Some(k)) => out == Ok::<bool, E>(true) && selected@ == old(selected)@.insert(k),
-        Ok(None) => out == Ok::<bool, E>(deferred) && selected@ == old(selected)@,
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(), btree_set_inv(old(selected)),
+    ensures btree_set_inv(final(selected)), match result {
+        Err(e) => out == Err::<bool, E>(e) && final(selected).deep_view() == old(selected).deep_view(),
+        Ok(Some(k)) => out == Ok::<bool, E>(true) && final(selected).deep_view() == old(selected).deep_view().insert(k.deep_view()),
+        Ok(None) => out == Ok::<bool, E>(deferred) && final(selected).deep_view() == old(selected).deep_view(),
     },
 {
     match result {
@@ -502,7 +642,7 @@ pub fn retained_version_matches(
         && invocation.same_stdout_bytes
     ),
 {
-    if !<&str>::exec_eq(program, expected_program)
+    if !str::eq(program, expected_program)
         || !invocation.absolute_path || !invocation.same_basename
         || !receipt_tool_matches(invocation.same_executable, digest, observed_digest)
         || !invocation.same_argv || !invocation.same_directory || !invocation.same_environment
@@ -510,7 +650,7 @@ pub fn retained_version_matches(
         return false;
     }
     match expected_version {
-        Some(expected) => <&str>::exec_eq(version, expected) && invocation.same_stdout_bytes,
+        Some(expected) => str::eq(version, expected) && invocation.same_stdout_bytes,
         None => false,
     }
 }

@@ -815,7 +815,16 @@
           "kind": "test-execution",
           "to": "test:judge-routes-tests"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
+            "operation": "verify.route-admission-tests"
+          }
+        ]
+      }
     },
     {
       "path": "crates/judge-routes-tests/tests/support/runner.rs",
@@ -1297,7 +1306,11 @@
           "kind": "test-execution",
           "to": "test:judge-routes-tests"
         }
-      ]
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
     }
   ],
   "project_edges": [
@@ -2015,6 +2028,11 @@
             "kind": "runtime-input",
             "from": "input:native-usr-libexec-gcc-x86-64-linux-gnu-13-collect2",
             "to": "project:judge-routes-tests"
+          },
+          {
+            "kind": "runtime-input",
+            "from": "environment:RUNNER_TEMP",
+            "to": "operation:prepare.check.ci"
           }
         ]
       },
@@ -2245,6 +2263,11 @@
             "kind": "runtime-input",
             "from": "input:native-applications-xcode-16-4-app-contents-developer-toolchains-xcodedefault-xctoolchain-usr-bin-ld",
             "to": "project:judge-routes-tests"
+          },
+          {
+            "kind": "runtime-input",
+            "from": "environment:RUNNER_TEMP",
+            "to": "operation:prepare.check.ci"
           }
         ]
       },

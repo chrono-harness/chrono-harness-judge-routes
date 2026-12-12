@@ -17,7 +17,6 @@ use protocol::{Request, Scope};
 
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;
-use vstd::contrib::exec_spec::ExecSpecEq;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -45,8 +44,8 @@ pub fn endpoint_argument<'a>(literal: &'a str, base: &'a str, candidate: &'a str
     ensures expanded@ == if literal@ == "{base}"@ { base@ }
         else if literal@ == "{candidate}"@ { candidate@ } else { literal@ },
 {
-    if <&str>::exec_eq(literal, "{base}") { base }
-    else if <&str>::exec_eq(literal, "{candidate}") { candidate }
+    if str::eq(literal, "{base}") { base }
+    else if str::eq(literal, "{candidate}") { candidate }
     else { literal }
 }
 
@@ -63,9 +62,9 @@ pub fn plan_argument<'a>(literal: &'a str, base: &'a str, candidate: &'a str, di
             && text@ == (if literal@ == "{base}"@ { base@ }
                 else if literal@ == "{candidate}"@ { candidate@ } else { literal@ })),
 {
-    if <&str>::exec_eq(literal, "{operation_state}") {
+    if str::eq(literal, "{operation_state}") {
         match directory {
-            Some(path) if !<&str>::exec_eq(path, "") => Ok(path),
+            Some(path) if !str::eq(path, "") => Ok(path),
             _ => Err("E_PLAN_BINDING: missing operation_state for registered argument"),
         }
     } else {
@@ -95,7 +94,7 @@ pub fn admit_impact(schema: &str, same_delta: bool) -> (result: Result<(), &'sta
         (result is Ok) == (schema@ == "chrono-filemap-impact/v6"@ && same_delta),
         (result matches Err(e) ==> e@ == "E_IMPACT: identity"@),
 {
-    if <&str>::exec_eq(schema, "chrono-filemap-impact/v6") && same_delta {
+    if str::eq(schema, "chrono-filemap-impact/v6") && same_delta {
         Ok(())
     } else {
         Err("E_IMPACT: identity")
@@ -122,8 +121,8 @@ where
         reveal_strlit("chrono-execution-plan/v2");
         assert("chrono-execution-plan/v1"@[23] != "chrono-execution-plan/v2"@[23]);
     }
-    if <&str>::exec_eq(schema, "chrono-execution-plan/v2") { return Ok(()); }
-    if !<&str>::exec_eq(schema, "chrono-execution-plan/v1") {
+    if str::eq(schema, "chrono-execution-plan/v2") { return Ok(()); }
+    if !str::eq(schema, "chrono-execution-plan/v1") {
         return Err("E_PLAN_IDENTITY: unknown plan schema");
     }
     if legacy_has_large_timeout() {
