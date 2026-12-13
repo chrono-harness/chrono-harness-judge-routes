@@ -1,5 +1,7 @@
 # chrono-harness-judge-routes
 
+在完整检查中，版本查询失败会阻止执行计划生成。打开报告中 Routes 判官的 `response.outputs.tools`，按工具 ID 查看 `version.argv`、`exit_code`、`stderr_bytes` 和流摘要。诊断只展示标准错误的前 256 个字符。没有收到工具进程结果时无法提供这份记录。
+
 完整和局部计划、离线回放及 `plan-concepts-v1` 均允许省略 `expected_version` 或填 null。仍须核实路径、摘要、实际参数、目录、环境、输出字节和执行结果。工具节点分别保留实际 `version` 与精确承诺 `expected_version`，显式精确值必须匹配。图查询不为执行和收集授权。
 
 需要版本特有功能时，在工具上用 `version_requirements` 登记非空数组，每项写操作 ID `consumer`、功能 `feature` 和最低版本 `minimum`。例如只有 `verify` 需要 Python 3.11 的 `tomllib` 时，登记 `[{"consumer":"verify","feature":"tomllib","minimum":"3.11.0"}]`。不得与精确版本并用。Routes 把实际使用该工具的操作和原始输出交给 Runner 的 `tool-version-v1`，只选 `build` 时不会套用 `verify` 的要求。离线使用 `retained-tool-v1` 时，调用者从原登记传入 `version_requirements` 并以 `consumers` 数组传入原计划中使用该工具的操作 ID。

@@ -625,6 +625,7 @@ pub fn prepare_scoped_plan(root: &std::path::Path, input: impl Read) -> Result<V
         q.environment,
         &q.reused,
         q.scheduling,
+        &mut BTreeMap::new(),
     )?;
     serde_json::to_value(plan).map_err(|e| e.to_string())
 }
