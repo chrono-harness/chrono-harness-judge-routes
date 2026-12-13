@@ -817,6 +817,43 @@ fn plan_concepts_keep_stage_waits_separate_from_observed_tools() {
         .unwrap()
         .remove("expected_version");
     assert_eq!(query(&unpinned).unwrap(), observed);
+    let mut retained = json!({"tool":plan["tools"]["tool"],"program":"tool",
+        "version_argv":["--version"],"environment":{},"root":"/fixture"});
+    let replay = |q: &Value, response: Result<Vec<u8>, String>| {
+        library::plan_query::retained_tool_with(q.to_string().as_bytes(), |op, request| {
+            assert_eq!(op, "tool-version-v1");
+            assert_eq!(
+                request,
+                &json!({"requirements":q["version_requirements"],
+                "consumers":q["consumers"],"stdout":"1"})
+            );
+            response
+        })
+    };
+    assert_eq!(
+        replay(&retained, Err("unexpected query".into())).unwrap()["sha256"],
+        tool_hash
+    );
+    retained["version_requirements"] = json!([
+        {"consumer":"check","feature":"indexed report","minimum":"2.0.0"}
+    ]);
+    let ok = || Ok(br#"{"ok":true}"#.to_vec());
+    assert!(replay(&retained, ok()).is_err());
+    retained["consumers"] = json!(["build"]);
+    assert_eq!(replay(&retained, ok()).unwrap()["sha256"], tool_hash);
+    retained["consumers"] = json!(["build", "check"]);
+    let missing = "E_TOOL_VERSION: check needs indexed report >= 2.0.0";
+    assert_eq!(replay(&retained, Err(missing.into())).unwrap_err(), missing);
+    assert!(replay(&retained, Ok(br#"{"ok":false}"#.to_vec())).is_err());
+    retained["expected_version"] = json!("1");
+    assert!(replay(&retained, ok()).is_err());
+    retained["expected_version"] = Value::Null;
+    retained["tool"]["version"]["exit_code"] = json!(3);
+    assert!(
+        replay(&retained, ok())
+            .unwrap_err()
+            .contains("E_PROCESS_EVIDENCE")
+    );
     assert_eq!(observed["nodes"][1]["version"], "1");
     assert_eq!(
         observed["nodes"][1].get("expected_version"),

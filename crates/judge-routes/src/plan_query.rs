@@ -287,6 +287,14 @@ pub fn unit_declarations_with(
 /// Check a retained tool against its original declaration without observing a live tool.
 #[cfg(not(verus_keep_ghost))]
 pub fn retained_tool(input: impl Read) -> Result<Value, String> {
+    retained_tool_with(input, crate::commands::query)
+}
+
+#[cfg(not(verus_keep_ghost))]
+pub fn retained_tool_with(
+    input: impl Read,
+    query: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
+) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Query {
@@ -296,15 +304,34 @@ pub fn retained_tool(input: impl Read) -> Result<Value, String> {
         environment: BTreeMap<String, String>,
         root: PathBuf,
         expected_version: Option<String>,
+        #[serde(default, deserialize_with = "requirements")]
+        version_requirements: Option<Vec<Value>>,
+        #[serde(default)]
+        consumers: Vec<String>,
+    }
+    fn requirements<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<Vec<Value>>, D::Error> {
+        Vec::deserialize(d).map(Some)
     }
     let q: Query = serde_json::from_reader(input).map_err(|e| e.to_string())?;
+    let mut declared = json!({"expected_version":q.expected_version});
+    if let Some(requirements) = q.version_requirements {
+        declared["version_requirements"] = Value::Array(requirements);
+    }
     crate::validate_retained_tool(
         &q.tool,
         &q.program,
         &q.version_argv,
         &q.environment,
         &q.root,
-        q.expected_version.as_deref(),
+        crate::expected_version(&declared)?,
+    )?;
+    crate::check_features(
+        &declared,
+        &q.tool,
+        || q.consumers.iter().map(String::as_str).collect(),
+        query,
     )?;
     Ok(json!({"sha256":q.tool.sha256}))
 }
@@ -442,12 +469,8 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
             };
             let argv: Vec<String> = serde_json::from_value(declared["version_argv"].clone())
                 .map_err(|e| e.to_string())?;
-            let expected = match declared.get("expected_version") {
-                Some(Value::String(version)) => Some(version.as_str()),
-                Some(Value::Null) => None,
-                _ => return Err(format!("E_TOOL_BINDING: expected_version {key}")),
-            };
-            crate::validate_tool_inner(
+            let expected = crate::expected_version(declared)?;
+            crate::validate_retained_tool(
                 tool,
                 declared["program"]
                     .as_str()
@@ -456,7 +479,12 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
                 &plan.environment,
                 &plan.root,
                 expected,
-                crate::ToolUse::PlanObservation,
+            )?;
+            crate::check_features(
+                declared,
+                tool,
+                || crate::consumers(&plan.operations, key),
+                crate::commands::query,
             )?;
             nodes.push(
                 json!({"kind":"artifact","stage":"available","instance":tool.sha256,
@@ -597,7 +625,6 @@ pub fn prepare_scoped_plan(root: &std::path::Path, input: impl Read) -> Result<V
         q.environment,
         &q.reused,
         q.scheduling,
-        false,
     )?;
     serde_json::to_value(plan).map_err(|e| e.to_string())
 }
