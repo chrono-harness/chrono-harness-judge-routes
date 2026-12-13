@@ -97,7 +97,7 @@ jobs:
           '/bin/sh' '.chrono-harness/ci/install.sh'
       - name: Download measured routes baseline inputs
         if: ${{ fromJSON(needs.detect.outputs.detection).base == '72e62dd02f47012122c03132e86f0f402d8c77cd' }}
-        uses: actions/download-artifact@v8.0.2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: 16605647155
           merge-multiple: true
