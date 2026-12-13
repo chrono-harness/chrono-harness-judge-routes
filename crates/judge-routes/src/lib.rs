@@ -387,7 +387,7 @@ pub fn prepare(
     environment: BTreeMap<String, String>,
     reused: &BTreeMap<String, Tool>,
 ) -> Result<Execution, String> {
-    prepare_inner(
+    prepare_scheduled(
         root,
         binding,
         selected,
@@ -397,7 +397,6 @@ pub fn prepare(
         declarations,
         environment,
         reused,
-        true,
         None,
     )
 }
@@ -411,37 +410,8 @@ pub fn prepare_scheduled(
     methods: &BTreeMap<String, Vec<Method>>,
     execute: &BTreeMap<String, String>,
     declarations: &Value,
-    environment: BTreeMap<String, String>,
-    reused: &BTreeMap<String, Tool>,
-    scheduling: Option<Scheduling>,
-    strict: bool,
-) -> Result<Execution, String> {
-    prepare_inner(
-        root,
-        binding,
-        selected,
-        plans,
-        methods,
-        execute,
-        declarations,
-        environment,
-        reused,
-        strict,
-        scheduling,
-    )
-}
-#[cfg(not(verus_keep_ghost))]
-fn prepare_inner(
-    root: &Path,
-    binding: Value,
-    selected: &BTreeSet<String>,
-    plans: &BTreeMap<String, Plan>,
-    methods: &BTreeMap<String, Vec<Method>>,
-    execute: &BTreeMap<String, String>,
-    declarations: &Value,
     mut environment: BTreeMap<String, String>,
     reused: &BTreeMap<String, Tool>,
-    strict: bool,
     scheduling: Option<Scheduling>,
 ) -> Result<Execution, String> {
     #[cfg(unix)]
@@ -454,6 +424,8 @@ fn prepare_inner(
     let mut tools = BTreeMap::new();
     for op in &mut operations {
         op.method.argv = expand(&op.method.argv, &binding)?;
+    }
+    for op in &operations {
         let id = &op.method.tool;
         if tools.contains_key(id) {
             continue;
@@ -480,22 +452,14 @@ fn prepare_inner(
                 op.output_limit_bytes,
             )
         })?;
-        if strict || t["expected_version"].is_string() {
-            validate_tool(
-                &tool,
-                program,
-                &argv,
-                &environment,
-                &root,
-                t["expected_version"].as_str(),
+        let expected = expected_version(t)?;
+        validate_tool(&tool, program, &argv, &environment, &root, expected).map_err(|cause| {
+            format!(
+                "{cause}: {} operation {} (tool {id})",
+                op.method.owner, op.method.operation
             )
-            .map_err(|cause| {
-                format!(
-                    "{cause}: {} operation {} (tool {id})",
-                    op.method.owner, op.method.operation
-                )
-            })?;
-        }
+        })?;
+        check_features(t, &tool, || consumers(&operations, id), commands::query)?;
         tools.insert(id.clone(), tool);
     }
     let mut plan = Execution {
@@ -570,7 +534,53 @@ pub fn validate_tool(
 enum ToolUse {
     Live,
     Retained,
-    PlanObservation,
+}
+
+#[cfg(not(verus_keep_ghost))]
+fn expected_version(declared: &Value) -> Result<Option<&str>, String> {
+    match declared.get("expected_version") {
+        Some(Value::String(value))
+            if !value.trim().is_empty() && declared.get("version_requirements").is_none() =>
+        {
+            Ok(Some(value))
+        }
+        None | Some(Value::Null) => Ok(None),
+        _ => Err("E_TOOL_BINDING: invalid or conflicting expected_version".into()),
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+fn consumers<'a>(operations: &'a [Operation], id: &str) -> Vec<&'a str> {
+    operations
+        .iter()
+        .filter(|op| op.method.tool == id)
+        .map(|op| op.method.operation.as_str())
+        .collect()
+}
+
+/// Run the owner's pure version check only after validating the observed process.
+#[cfg(not(verus_keep_ghost))]
+fn check_features<'a>(
+    declaration: &Value,
+    tool: &Tool,
+    selected: impl FnOnce() -> Vec<&'a str>,
+    query: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
+) -> Result<(), String> {
+    let Some(requirements) = declaration.get("version_requirements") else {
+        return Ok(());
+    };
+    let selected = selected();
+    if selected.is_empty() || !requirements.as_array().is_some_and(|r| !r.is_empty()) {
+        return Err("E_TOOL_BINDING: missing version_requirements or consumers".into());
+    }
+    let input =
+        json!({"requirements":requirements,"consumers":selected,"stdout":tool.version.stdout});
+    let result: Value =
+        serde_json::from_slice(&query("tool-version-v1", &input)?).map_err(|e| e.to_string())?;
+    if result != json!({"ok":true}) {
+        return Err("E_TOOL_BINDING: invalid tool-version-v1 reply".into());
+    }
+    Ok(())
 }
 #[cfg(not(verus_keep_ghost))]
 fn validate_tool_inner(
@@ -605,7 +615,6 @@ fn validate_tool_inner(
         &actual.sha256,
         actual.stdout.trim_end(),
         expected,
-        matches!(usage, ToolUse::PlanObservation),
     );
     verified_admission::accept_tool_version(matches, matches!(usage, ToolUse::Live), || {
         fs::read(&tool.path)
@@ -978,7 +987,6 @@ fn evaluate(req: &Request, git: &mut Value) -> Result<BTreeMap<String, Value>, S
             env,
             &reused,
             scheduling,
-            true,
         )?
     };
     // Every launched tool is an explicitly retained external input or a registered candidate file.

@@ -1,6 +1,8 @@
 # chrono-harness-judge-routes
 
-只读的 `plan-concepts-v1` 在工具节点分别给出观察值 `version` 和登记要求 `expected_version`。后者显式为 null 表示没有版本承诺。若填写版本字符串必须与观察相同。缺少字段或类型错误仍拒绝。路径、摘要、实际参数、目录、环境、输出字节和执行结果均须核实。图查询不为执行和收集授权。
+完整和局部计划、离线回放及 `plan-concepts-v1` 均允许省略 `expected_version` 或填 null。仍须核实路径、摘要、实际参数、目录、环境、输出字节和执行结果。工具节点分别保留实际 `version` 与精确承诺 `expected_version`，显式精确值必须匹配。图查询不为执行和收集授权。
+
+需要版本特有功能时，在工具上用 `version_requirements` 登记非空数组，每项写操作 ID `consumer`、功能 `feature` 和最低版本 `minimum`。例如只有 `verify` 需要 Python 3.11 的 `tomllib` 时，登记 `[{"consumer":"verify","feature":"tomllib","minimum":"3.11.0"}]`。不得与精确版本并用。Routes 把实际使用该工具的操作和原始输出交给 Runner 的 `tool-version-v1`，只选 `build` 时不会套用 `verify` 的要求。离线使用 `retained-tool-v1` 时，调用者从原登记传入 `version_requirements` 并以 `consumers` 数组传入原计划中使用该工具的操作 ID。
 
 将测试义务解析为已登记的方法与工具。
 
