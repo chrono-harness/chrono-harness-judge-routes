@@ -821,6 +821,43 @@ fn unpinned_tools_still_bind_the_process_and_distinguish_actual_versions() {
     );
     request["reused"]["python"]["version"]["exit_code"] = json!(3);
     assert!(query(&request).unwrap_err().contains("E_PROCESS_EVIDENCE"));
+    let stderr = b"unknown probe option\n\xff";
+    let probe = &mut request["reused"]["python"]["version"];
+    probe["stderr_bytes"] = json!(stderr);
+    probe["stderr"] = json!(String::from_utf8_lossy(stderr));
+    probe["stderr_sha256"] = json!(library::sha256(stderr));
+    let mut outputs = BTreeMap::new();
+    let error = library::prepare_scheduled(
+        &root,
+        json!({}),
+        &serde_json::from_value(graph["selected"].clone()).unwrap(),
+        &serde_json::from_value(graph["plans"].clone()).unwrap(),
+        &serde_json::from_value(graph["methods"].clone()).unwrap(),
+        &serde_json::from_value(graph["execute"].clone()).unwrap(),
+        &declarations,
+        BTreeMap::new(),
+        &serde_json::from_value(request["reused"].clone()).unwrap(),
+        None,
+        &mut outputs,
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("version probe exit 3") && error.contains("unknown probe option"),
+        "{error}"
+    );
+    assert!(error.contains("book operation build (tool python)"));
+    assert!(!outputs.contains_key("execution_plan"));
+    let original = &outputs["tools"]["python"]["version"];
+    for key in [
+        "argv",
+        "exit_code",
+        "stdout_bytes",
+        "stderr_bytes",
+        "stderr_sha256",
+        "sha256",
+    ] {
+        assert_eq!(original[key], request["reused"]["python"]["version"][key]);
+    }
     request["reused"] = observe("Python 3.11.2\n");
     std::fs::write(&path, b"changed").unwrap();
     assert!(query(&request).unwrap_err().contains("E_TOOL_BINDING"));

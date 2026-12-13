@@ -398,6 +398,7 @@ pub fn prepare(
         environment,
         reused,
         None,
+        &mut BTreeMap::new(),
     )
 }
 /// Registered full/scoped callers share one preparation owner and process engine.
@@ -413,6 +414,7 @@ pub fn prepare_scheduled(
     mut environment: BTreeMap<String, String>,
     reused: &BTreeMap<String, Tool>,
     scheduling: Option<Scheduling>,
+    failure_outputs: &mut BTreeMap<String, Value>,
 ) -> Result<Execution, String> {
     #[cfg(unix)]
     environment.remove("CHRONO_PROCESS_FDS");
@@ -454,6 +456,8 @@ pub fn prepare_scheduled(
         })?;
         let expected = expected_version(t)?;
         validate_tool(&tool, program, &argv, &environment, &root, expected).map_err(|cause| {
+            // Keep the original probe even though no executable plan can be admitted.
+            failure_outputs.insert("tools".into(), json!({(id): &tool}));
             format!(
                 "{cause}: {} operation {} (tool {id})",
                 op.method.owner, op.method.operation
@@ -593,7 +597,23 @@ fn validate_tool_inner(
     usage: ToolUse,
 ) -> Result<(), String> {
     let actual = &tool.version;
-    process_success(actual).map_err(|e| format!("E_TOOL_BINDING: {e}"))?;
+    process_success(actual).map_err(|e| {
+        let mut message = format!("E_TOOL_BINDING: {e}");
+        if matches!(usage, ToolUse::Live) && (actual.exit_code != 0 || actual.failure.is_some()) {
+            let stderr: String = String::from_utf8_lossy(&actual.stderr_bytes)
+                .chars()
+                .take(256)
+                .collect();
+            message.push_str(&format!(
+                " (version probe exit {}, stderr {stderr:?})",
+                actual.exit_code
+            ));
+            if let Some(failure) = &actual.failure {
+                message.push_str(&format!(" {failure}"));
+            }
+        }
+        message
+    })?;
     let executable = tool.path.to_str().ok_or("tool path")?;
     let matches = verified_admission::retained_version_matches(
         verified_admission::VersionInvocation {
@@ -845,7 +865,7 @@ pub fn judge(input: impl std::io::Read) -> Result<Value, String> {
     let envelope: Envelope = serde_json::from_reader(input).map_err(|e| e.to_string())?;
     let mut git = Value::Null;
     let mut outputs = BTreeMap::new();
-    let (status, findings) = match evaluate(&envelope.request, &mut git) {
+    let (status, findings) = match evaluate(&envelope.request, &mut git, &mut outputs) {
         Ok(result) => {
             outputs = result;
             ("pass", vec![])
@@ -890,7 +910,11 @@ fn artifact_directories(config: &Value) -> Result<Vec<&str>, String> {
 }
 
 #[cfg(not(verus_keep_ghost))]
-fn evaluate(req: &Request, git: &mut Value) -> Result<BTreeMap<String, Value>, String> {
+fn evaluate(
+    req: &Request,
+    git: &mut Value,
+    failure_outputs: &mut BTreeMap<String, Value>,
+) -> Result<BTreeMap<String, Value>, String> {
     let views = registration::views(req, git)?;
     let old = views.base;
     let r = views.candidate;
@@ -987,6 +1011,7 @@ fn evaluate(req: &Request, git: &mut Value) -> Result<BTreeMap<String, Value>, S
             env,
             &reused,
             scheduling,
+            failure_outputs,
         )?
     };
     // Every launched tool is an explicitly retained external input or a registered candidate file.
