@@ -812,6 +812,11 @@ fn plan_concepts_keep_stage_waits_separate_from_observed_tools() {
     let mut unpinned = request.clone();
     unpinned["declarations"][0]["expected_version"] = Value::Null;
     let observed = query(&unpinned).unwrap();
+    unpinned["declarations"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("expected_version");
+    assert_eq!(query(&unpinned).unwrap(), observed);
     assert_eq!(observed["nodes"][1]["version"], "1");
     assert_eq!(
         observed["nodes"][1].get("expected_version"),
