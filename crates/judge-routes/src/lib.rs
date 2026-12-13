@@ -599,7 +599,7 @@ fn validate_tool_inner(
     let actual = &tool.version;
     process_success(actual).map_err(|e| {
         let mut message = format!("E_TOOL_BINDING: {e}");
-        if actual.exit_code != 0 || actual.failure.is_some() {
+        if matches!(usage, ToolUse::Live) && (actual.exit_code != 0 || actual.failure.is_some()) {
             let stderr: String = String::from_utf8_lossy(&actual.stderr_bytes)
                 .chars()
                 .take(256)
