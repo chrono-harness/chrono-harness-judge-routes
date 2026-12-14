@@ -644,6 +644,36 @@ fn validate_tool_inner(
     Ok(())
 }
 #[cfg(not(verus_keep_ghost))]
+pub fn tool_origin_matches(
+    root: &Path,
+    program: &str,
+    path: &Path,
+    digest: &str,
+    inputs: &Value,
+    files: &Value,
+) -> bool {
+    let Some(inputs) = inputs.as_array() else {
+        return false;
+    };
+    let retained = inputs
+        .iter()
+        .find(|i| i["location"].as_str().is_some_and(|p| root.join(p) == path))
+        .map(|i| i["sha256"] == digest);
+    let candidate = path.strip_prefix(root).ok().map(|relative| {
+        relative.to_str().is_some_and(|p| {
+            files
+                .as_array()
+                .is_some_and(|v| v.iter().any(|f| f["path"] == p))
+        })
+    });
+    // The plan already binds a unique declaration, observation and required features.
+    let declared = Path::new(program);
+    let system =
+        path.is_absolute() && (declared == path || path.file_name() == Some(declared.as_os_str()));
+    verified_admission::admit_tool_origin(retained, candidate, system)
+}
+
+#[cfg(not(verus_keep_ghost))]
 pub fn validate_invocation(
     root: &Path,
     entry: &Value,
@@ -1014,34 +1044,15 @@ fn evaluate(
             failure_outputs,
         )?
     };
-    // Every launched tool is an explicitly retained external input or a registered candidate file.
     for tool in plan.tools.values() {
-        let registered = verified_admission::admit_tool_origin(
-            || {
-                r.config["environment"]["inputs"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|i| {
-                        req.candidate.root.join(i["location"].as_str().unwrap()) == tool.path
-                            && i["sha256"] == tool.sha256
-                    })
-            },
-            || {
-                tool.path
-                    .strip_prefix(&req.candidate.root)
-                    .ok()
-                    .and_then(|p| p.to_str())
-                    .is_some_and(|p| {
-                        candidate.filemap["files"]
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .any(|f| f["path"] == p)
-                    })
-            },
-        );
-        if !registered {
+        if !tool_origin_matches(
+            &req.candidate.root,
+            &tool.program,
+            &tool.path,
+            &tool.sha256,
+            &r.config["environment"]["inputs"],
+            &candidate.filemap["files"],
+        ) {
             return Err(format!("E_INPUT_UNDECLARED: tool {}", tool.path.display()));
         }
     }

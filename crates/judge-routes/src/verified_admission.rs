@@ -692,21 +692,21 @@ where
     }
 }
 
-/// A file from either registered source can supply an operation's tool.
-pub fn admit_tool_origin<F, G>(external_input: F, candidate_file: G) -> (registered: bool)
-where
-    F: FnOnce() -> bool,
-    G: FnOnce() -> bool,
-    requires external_input.requires(()), candidate_file.requires(()),
-    ensures exists|external: bool| #[trigger] external_input.ensures((), external) &&
-        if external {
-            registered
-        } else {
-            exists|candidate: bool| #[trigger] candidate_file.ensures((), candidate)
-                && registered == candidate
-        },
+/// A retained input or a workspace path cannot fall back to system command admission.
+pub fn admit_tool_origin(retained: Option<bool>, candidate: Option<bool>, system: bool)
+    -> (registered: bool)
+    ensures
+        retained.is_some() ==> registered == retained.unwrap(),
+        retained.is_none() && candidate.is_some() ==> registered == candidate.unwrap(),
+        retained.is_none() && candidate.is_none() ==> registered == system,
 {
-    external_input() || candidate_file()
+    match retained {
+        Some(matches) => matches,
+        None => match candidate {
+            Some(listed) => listed,
+            None => system,
+        },
+    }
 }
 
 /// Only compute the seal of the whole receipt when the declared method matches.
