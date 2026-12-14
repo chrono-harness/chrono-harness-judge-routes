@@ -65,7 +65,7 @@ jobs:
           cargo install --locked --root "$prefix" --git https://github.com/chrono-harness/chrono-harness-runner.git \
             --rev 8f9907a4a2e478bc0538d2a4a608d25555aa6e74 chrono-harness
           cargo install --locked --root "$prefix" --git https://github.com/chrono-harness/chrono-harness-judge-registration.git \
-            --rev 6aaa44197f152b6a8d3a8012a450548b211b3572 chrono-judge-registration
+            --rev f372322b37ffd1a0a9a3bcbed4130aaa7066ddf6 chrono-judge-registration
           echo "$prefix/bin" >> "$GITHUB_PATH"
       - name: Build and exercise the release binary
         shell: bash
