@@ -775,6 +775,29 @@ fn plan_identity_accepts_the_largest_admitted_timeout() {
 
 #[cfg(not(verus_keep_ghost))]
 #[test]
+fn declared_system_commands_do_not_need_a_machine_digest() {
+    use library::tool_origin_matches;
+    use serde_json::json;
+    use std::path::Path;
+
+    let root = Path::new("/repo");
+    let retained = json!([{"location":"/bin/bash","sha256":"original"}]);
+    let files = json!([{"path":"bin/check"}]);
+    let admits = |program: &str, path: &str, digest: &str, inputs: &serde_json::Value| {
+        tool_origin_matches(root, program, Path::new(path), digest, inputs, &files)
+    };
+    assert!(admits("bash", "/bin/bash", "new", &json!([])));
+    assert!(admits("/bin/bash", "/bin/bash", "new", &json!([])));
+    assert!(admits("bash", "/bin/bash", "original", &retained));
+    assert!(!admits("bash", "/bin/bash", "new", &retained));
+    assert!(admits("bin/check", "/repo/bin/check", "a", &retained));
+    assert!(!admits("bash", "/repo/bash", "a", &retained));
+    assert!(!admits("bin/check", "/elsewhere/check", "a", &retained));
+    assert!(!admits("/bin/bash", "/other/bash", "a", &json!([])));
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
 fn unpinned_tools_still_bind_the_process_and_distinguish_actual_versions() {
     use serde_json::{Value, json};
     let directory = tempfile::tempdir().unwrap();

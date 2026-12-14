@@ -1,5 +1,7 @@
 # chrono-harness-judge-routes
 
+完整计划接受已登记的系统命令，如 `bash` 或 `/bin/bash`。本机命令按实际功能声明最低版本。无需预存本机文件摘要，每次仍记录实际程序并核对本次执行。已登记的发行输入继续核对摘要。仓库内其余可执行文件必须登记在 FILEMAP。
+
 在完整检查中，版本查询失败会阻止执行计划生成。打开报告中 Routes 判官的 `response.outputs.tools`，按工具 ID 查看 `version.argv`、`exit_code`、`stderr_bytes` 和流摘要。诊断只展示标准错误的前 256 个字符。没有收到工具进程结果时无法提供这份记录。
 
 完整和局部计划、离线回放及 `plan-concepts-v1` 均允许省略 `expected_version` 或填 null。仍须核实路径、摘要、实际参数、目录、环境、输出字节和执行结果。工具节点分别保留实际 `version` 与精确承诺 `expected_version`，显式精确值必须匹配。图查询不为执行和收集授权。
