@@ -1,22 +1,35 @@
-# chrono-harness-judge-routes 使用说明
+<a id="chrono-harness-judge-routes-使用说明"></a>
+# Develop chrono-harness-judge-routes
 
-组件的用途、开发仓库和示例见 [Chrono Harness 用户与开发者入口](https://github.com/chrono-harness/chrono-harness-main)。
+[简体中文](USAGE.zh-CN.md) · [Product guide](../README.md) · [Requirements](../spec/catalog.json) · [Chrono Harness](https://github.com/chrono-harness/chrono-harness-main)
 
-将测试义务解析为已登记的方法与工具。
+Resolve test obligations to registered methods and tools. Open routine PRs against `dev`. Stable versions ship from `main`.
 
-开发分支为 `dev`。日常 PR 合入开发分支，正式版从 `main` 发布。
+## Install and restore tools
 
-首次检出运行 `mise trust` 和 `mise run harness-setup`。本仓默认安装策略为 `pinned`。固定配方读取 [.config/mise/conf.d/chrono-harness.toml](../.config/mise/conf.d/chrono-harness.toml)。模板答案 `tool_versions` 可以为每个工具选择 stable、preview 或精确标签。临时运行 `CHRONO_TOOL_CHANNEL=preview mise run harness-setup` 会为已选组织工具安装各自最新测试版，也可以把 `preview` 换成 `stable` 或精确的 `v` 标签。再次运行普通安装即可恢复本仓选择。本仓 CI 由 `.chrono-harness/ci/install.sh` 安装登记的检查工具。各分支、标签和 detached HEAD 使用相同规则。
+Run these commands from the repository root on first checkout.
 
-开始任务时运行 `mise run harness-setup` 刷新根指南，成功后重新阅读本仓的 `AGENTS.md` 或 `CLAUDE.md`。完整规则和本仓开发步骤见根 [CLAUDE.md](../CLAUDE.md)。
+```sh
+mise trust
+mise run harness-setup
+```
 
-用 `mise exec -- chrono-pr pr-reminders` 查看本地提醒，再运行 `mise exec -- chrono-pr pr-status --pr NUMBER --head-sha SHA` 查询 GitHub。
+Setup uses [pinned versions and platform checksums](../.config/mise/conf.d/chrono-harness.toml) on branches, tags and detached HEAD. The [template answers](template-answers.yml) can select stable, preview or an exact tag per tool in `tool_versions`. To temporarily install the latest previews of selected organization tools, run `CHRONO_TOOL_CHANNEL=preview mise run harness-setup`. You can substitute `stable` or an exact `v` tag. Run normal setup again to restore repository choices. CI installs registered check tools through `.chrono-harness/ci/install.sh`.
 
-## 本仓验证
+Run setup when starting a task and reread [CLAUDE.md](../CLAUDE.md) or its [AGENTS.md](../AGENTS.md) alias after a successful refresh. An unavailable rule source leaves the previous text intact and returns an error. Follow reminders returned during PR operations. Query GitHub with `mise exec -- chrono-pr pr-status --pr NUMBER --head-sha SHA` using the PR number and full head commit.
 
-产品位于 [`crates/judge-routes`](../crates/judge-routes)。原生测试位于 [`crates/judge-routes-tests`](../crates/judge-routes-tests)。在仓库根目录运行 `mise exec -- ./check.sh` 执行本仓的检查。 本仓依据 Git 变更选择路由证明、资源上限和原生消费者测试。CI 汇总核对同一候选的单元结果。
+<a id="本仓验证"></a>
+## Verify a change
 
-要切换项目语言，在干净的工作区运行以下命令选择英文或简体中文。将生成文件和答案一起提交。
+For invalid command arguments, `E_USAGE` uses the first nonempty value of `LC_ALL`, `LC_MESSAGES` or `LANG`. Use `zh`, `zh_CN` or `zh-CN` for Chinese, optionally with a suffix such as `.UTF-8`. Other or missing values select English. Exit status stays 2. Protocol and receipt data stay unchanged.
+
+Run `mise exec -- ./check.sh` from the repository root. See the [product](../crates/judge-routes) and [native tests](../crates/judge-routes-tests).
+
+Git changes select route proofs, resource limits and native consumer tests. CI checks the unit results against one fixed candidate.
+
+## Switch the project language
+
+On a clean checkout, select English or Simplified Chinese. Commit the answers and generated files together. Check local additions and the translation links before committing.
 
 ```sh
 uvx --from copier==9.19.1 copier update --vcs-ref :current: --answers-file .chrono-harness/template-answers.yml --skip-answered --ask language

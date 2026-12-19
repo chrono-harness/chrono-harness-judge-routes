@@ -18,6 +18,15 @@ mod fixture_process;
 mod release_observation;
 
 verus! {
+#[cfg(verus_keep_ghost)]
+fn usage_language_examples() {
+    let zh = policy::cli::chinese_usage("zh_CN");
+    let tag = policy::cli::chinese_usage("zh-CN");
+    let fallback = policy::cli::chinese_usage("");
+    let other = policy::cli::chinese_usage("en_US");
+    assert(zh && tag && !fallback && !other);
+}
+
 pub fn release_workflow() -> &'static str {
     include_str!("../../../.github/workflows/release.yml")
 }
