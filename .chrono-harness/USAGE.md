@@ -18,6 +18,15 @@ Setup uses [pinned versions and platform checksums](../.config/mise/conf.d/chron
 
 Run setup when starting a task and reread [CLAUDE.md](../CLAUDE.md) or its [AGENTS.md](../AGENTS.md) alias after a successful refresh. An unavailable rule source leaves the previous text intact and returns an error. Follow reminders returned during PR operations. Query GitHub with `mise exec -- chrono-pr pr-status --pr NUMBER --head-sha SHA` using the PR number and full head commit.
 
+<a id="本地工作树维护"></a>
+## Maintain local worktrees
+
+In a primary checkout, `mise run harness-setup` installs or refreshes this clone’s two-hour maintenance schedule using the [pinned worker](maintenance-worker.toml). CI and linked worktrees skip installation. Use `CHRONO_WORKTREE_TIMER=off mise run harness-setup` to skip installation once. To disable an existing service, run `mise exec -- chrono-worktree host-maintenance-uninstall --host-root . --label-prefix chrono.worktree` in the primary checkout.
+
+After upgrading, check registrations and protection reasons with `mise exec -- chrono-worktree status --host-root .`. Existing registrations stay unchanged. Check ownership, pending handoffs and [cleanup policy](cleanup.json) before migrating each registered absolute path from the primary checkout with `mise exec -- chrono-worktree migrate --host-root . --path "$path" --adopt-cleanup-policy`. On rejection, preserve the checkout and follow the receipt.
+
+The old thresholds were 23 hours from creation for reuse and 24 for removal. Both now require 24 continuous idle hours since first observation, managed use and last write. Use leases even for read-only access. Work stays protected while active, unidentified, pending diagnostic handoff or awaiting successful preservation. Maintenance keeps the original branch. Use `original_ref`, `index_ref` and `retained_ref` under `source_preservation` in the receipt to [restore and compare in a new directory](https://github.com/chrono-harness/chrono-harness-example/blob/4f6083cd8f3e1ee8147cf6ff7ed9ef2041fd7d55/README.md#L50).
+
 <a id="本仓验证"></a>
 ## Verify a change
 
