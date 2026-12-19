@@ -4,25 +4,25 @@
   "requirements": [
     {
       "id": "judge-routes/plan-concepts",
-      "title": "将固定执行计划中的工具和等待关系交给概念图",
-      "behavior": "plan-concepts-v1 读取已有执行计划及宿主的阶段声明，在候选和操作覆盖核对后输出 chrono-concepts/v1 片段。只读图保留实际版本与 expected_version 承诺的区别。省略或显式 null 时记录实际观察，精确版本必须匹配。按计划操作核对已声明的功能要求。路径、摘要、调用和输出字节仍须匹配。",
+      "title": "Show tools and waits from a fixed execution plan in the concept graph",
+      "behavior": "plan-concepts-v1 reads an existing execution plan and the host’s stage declarations. It emits a chrono-concepts/v1 fragment after checking the candidate and operation coverage. The read-only graph distinguishes observed versions from expected_version promises. Omission or explicit null records the observed version. An exact version must match. Check declared capabilities per planned operation. Paths, digests, invocations and output bytes must still match.",
       "acceptance": [
-        "消费者通过 consumes 引用按摘要区分的已观察工具，使用已有工具不会新增等待边。",
-        "每条 waits 边从消费者指向实际前驱，含两端阶段、固定计划身份、生产操作位置和可用的产物声明。",
-        "候选、计划身份、前驱或工具观察不符，以及漏登或重复登记阶段时，拒绝发布不完整片段。",
-        "绑定执行实例的原生检查计划可直接提供检查及 Verus 验证阶段。其他入口缺少明确阶段时拒绝查询，同一工具的不同版本和不同计划实例分别定位。"
+        "Consumers use consumes to reference observed tools by digest. Reusing an existing tool adds no wait.",
+        "Each waits edge points from the consumer to its actual predecessor and includes both stages, the fixed plan identity, producer position and any available artifact declaration.",
+        "Reject incomplete fragments if the candidate, plan identity, predecessor or tool observation differs, or a stage is missing or duplicated.",
+        "Native check plans bound to an execution instance can provide check and Verus stages directly. Reject other entry points without explicit stages. Locate distinct tool versions and plan instances separately."
       ],
       "requires": ["judge-routes/consumer-plan-binding"],
       "evidence": ["https://github.com/chrono-harness/chrono-harness-judge-routes/issues/158"]
     },
     {
       "id": "judge-routes/consumer-plan-binding",
-      "title": "将方法、计划和回执交付给独立宿主",
-      "behavior": "将操作 ID、所有者、工具和 argv 绑定到实际执行计划，独立宿主以这些字段核对运行回执。",
+      "title": "Supply independent hosts with methods, plans and receipts",
+      "behavior": "Bind the operation ID, owner, tool and argv to the actual execution plan. Independent hosts check execution receipts against those fields.",
       "acceptance": [
-        "完整和局部计划、离线回放均允许省略精确版本。声明 version_requirements 时以原始版本输出和实际使用该工具的操作核验所需功能，保留失败进程和证据错误。",
-        "完整计划允许已声明的系统命令按 PATH 或绝对路径运行，无需登记机器文件摘要。显式发行输入仍须匹配，候选内其余程序须在 FILEMAP 中登记。",
-        "同一 ID 有歧义、传入错误参数或与计划无关的回执时拒绝；正确回执可定位唯一登记入口。"
+        "Full and partial plans and offline replay allow omission of an exact version. For version_requirements, check capabilities against original version output and operations that actually use the tool. Preserve failed processes and evidence errors.",
+        "A full plan can run declared system commands by PATH or absolute path without registering machine file digests. Explicit release inputs must still match. Register other candidate programs in FILEMAP.",
+        "Reject ambiguous IDs, wrong arguments and receipts unrelated to the plan. A correct receipt identifies one registered entry point."
       ],
       "requires": [
         "judge-registration/snapshot-input-drift",
@@ -36,11 +36,11 @@
     },
     {
       "id": "judge-routes/route-execution-evidence",
-      "title": "核对实际调用与登记路径",
-      "behavior": "受治理的构建、检查和脚本须沿登记方法执行，并保留与该操作和候选绑定的回执。",
+      "title": "Match actual invocations to registered routes",
+      "behavior": "Governed builds, checks and scripts must follow the registered method and keep receipts bound to the operation and candidate.",
       "acceptance": [
-        "工具版本进程失败时，判官在 outputs.tools 中保留原进程、退出状态、输出字节和摘要，诊断包含操作、退出码和标准错误摘要，且不产生可执行计划。",
-        "绕开必需入口时返回 E_ROUTE_MISSING。缺少绑定报告时返回 E_EVIDENCE_UNRESOLVED。"
+        "If the tool version process fails, retain the process, exit status, output bytes and digests in outputs.tools. Report the operation, exit code and stderr digest. Produce no executable plan.",
+        "Return E_ROUTE_MISSING for a bypassed required entry point and E_EVIDENCE_UNRESOLVED for a missing bound report."
       ],
       "requires": [
         "judge-routes/consumer-plan-binding",
@@ -56,10 +56,10 @@
     },
     {
       "id": "judge-routes/unique-operation-method",
-      "title": "每项操作只选择一个方法",
-      "behavior": "按完整 operation ID 查找唯一登记的入口和参数。",
+      "title": "Select one method per operation",
+      "behavior": "Look up the unique registered entry point and arguments by full operation ID.",
       "acceptance": [
-        "同一 ID 绑定两种入口或不同参数时返回 E_ROUTE_AMBIGUOUS，无法形成可执行计划。"
+        "If one ID binds two entry points or different arguments, return E_ROUTE_AMBIGUOUS and produce no executable plan."
       ],
       "requires": [
         "judge-routes/consumer-plan-binding",
@@ -74,25 +74,25 @@
     },
     {
       "id": "judge-routes/verus-receipt-admission",
-      "title": "验证证明操作的原始回执",
-      "behavior": "由方法的 output_contract 指定 Verus 版本及完整提交。对原进程、stdout 字节摘要、实际完整参数及报告联合判断。",
+      "title": "Validate original proof receipts",
+      "behavior": "Use the method’s output_contract to specify the Verus version and full commit. Evaluate the original process, stdout byte digest, complete actual arguments and report together.",
       "acceptance": [
-        "退出 0、无进程失败、验证整个 crate，报告版本与提交相符，success 为真、错误标记均假、errors=0、verified>0 时可接纳。",
-        "错型或缺失报告、过滤验证目标、多余参数、输出或 dep-info 路径不符均失败。普通操作不解析证明输出。改变合同也改变计划身份。"
+        "Accept a whole-crate check with exit 0, no process failure, matching version and commit, success true, all error flags false, errors=0 and verified>0.",
+        "Reject missing or mistyped reports, filtered targets, extra arguments and mismatched output or dep-info paths. Ordinary operations skip proof parsing. Changing the contract changes plan identity."
       ],
       "requires": []
     },
     {
       "id": "judge-routes/linux-arm64-release",
-      "title": "原生 Linux ARM64 发行",
+      "title": "Native Linux ARM64 releases",
       "requires": [],
       "evidence": [
         "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/100"
       ],
-      "behavior": "每个版本在原生 Linux ARM64 环境编译并运行发行检查，发布 chrono-judge-routes-linux-aarch64 和同版 SHA256SUMS。",
+      "behavior": "Build each version and run release checks on native Linux ARM64. Publish chrono-judge-routes-linux-aarch64 with SHA256SUMS from the same release.",
       "acceptance": [
-        "发行工作流的 Linux ARM64 作业成功运行原生发行检查。",
-        "下载该版 chrono-judge-routes-linux-aarch64，计算的 SHA-256 与同版 SHA256SUMS 中的记录相同。"
+        "The Linux ARM64 release job passes native release checks.",
+        "The computed SHA-256 of the downloaded chrono-judge-routes-linux-aarch64 matches its entry in that release’s SHA256SUMS."
       ]
     }
   ],

@@ -5,7 +5,28 @@ use verus_builtin_macros::verus;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(not(verus_keep_ghost))]
+fn usage_text() -> &'static str {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    let language = locale.split(['.', '@']).next().unwrap_or_default();
+    if chinese_usage(language) {
+        include_str!("usage.zh-CN.txt")
+    } else {
+        include_str!("usage.txt")
+    }
+}
+
 verus! {
+pub fn chinese_usage(language: &str) -> (chinese: bool)
+    ensures chinese == (language@ == "zh"@ || language@ == "zh_CN"@ || language@ == "zh-CN"@),
+{
+    str::eq(language, "zh") || str::eq(language, "zh_CN") || str::eq(language, "zh-CN")
+}
+
 
 pub enum Query {
     Evaluate,
@@ -174,7 +195,7 @@ fn main() -> std::process::ExitCode {
             return report_result(result.map_err(|error| error.to_string()));
         }
         Command::Usage => {
-            eprintln!("E_USAGE: {name} reads a single registration query from stdin");
+            eprint!("E_USAGE: {name} {}", usage_text());
             return 2.into();
         }
         Command::Judge => return judge_command(),
