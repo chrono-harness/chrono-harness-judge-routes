@@ -69,10 +69,20 @@ struct GitBinding {
     config: String,
     git_facts: Value,
 }
+
+#[cfg(not(verus_keep_ghost))]
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Adoption {
+    base: String,
+    profile: String,
+}
+
 #[cfg(not(verus_keep_ghost))]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Query {
+    adoption: Option<Adoption>,
     previous: Option<Endpoint>,
     candidate: Endpoint,
     affected: Vec<String>,
@@ -83,7 +93,8 @@ struct Query {
 
 #[cfg(not(verus_keep_ghost))]
 pub(super) fn coverage(
-    root: &Path,
+    runner: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
+    adoption: Option<Adoption>,
     previous: Option<&Endpoint>,
     candidate: &Endpoint,
     affected: &[String],
@@ -104,9 +115,12 @@ pub(super) fn coverage(
         "operation":op.method.operation,"argv":op.method.argv,"output_contract":op.method.output_contract,
         "output_limit_bytes":op.output_limit_bytes
     })).collect();
-    let input = json!({"previous":previous, "candidate":candidate, "affected":affected,
+    let mut input = json!({"previous":previous, "candidate":candidate, "affected":affected,
         "scopes":scopes, "invocations":invocations, "git":git});
-    let bytes = crate::registration::runner(root, "source-coverage-v1", &input)?;
+    if let Some(adoption) = adoption {
+        input["adoption"] = json!(adoption);
+    }
+    let bytes = runner("source-coverage-v1", &input)?;
     let reply: Reply<Value> = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     let checked = bind_coverage_reply(
         previous.map(|endpoint| endpoint.commit.as_str()),
@@ -118,14 +132,39 @@ pub(super) fn coverage(
 
 #[cfg(not(verus_keep_ghost))]
 pub fn query(root: &Path, input: impl Read) -> Result<Value, String> {
+    query_with(input, |op, value| {
+        crate::registration::runner(root, op, value)
+    })
+}
+
+#[cfg(not(verus_keep_ghost))]
+pub fn query_with(
+    input: impl Read,
+    runner: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
+) -> Result<Value, String> {
     let q: Query = serde_json::from_reader(input).map_err(|e| e.to_string())?;
+    if let Some(adoption) = &q.adoption {
+        if q.previous.is_some() || !q.git.as_ref().is_some_and(|g| g.git_facts.is_object()) {
+            return Err("E_GIT_FACTS: adoption requires observed Git and no prior registry".into());
+        }
+        crate::declarations::relative_path(&adoption.profile)?;
+        if !matches!(adoption.base.len(), 40 | 64)
+            || !adoption
+                .base
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        {
+            return Err("E_GIT_FACTS: invalid adoption base".into());
+        }
+    }
     let git = match q.git {
         None => json!({"mode":"legacy"}),
         Some(binding) => json!({"mode":"observed","config":binding.config,
             "observations":{"environment":binding.git_facts["environment"],"git_facts":binding.git_facts}}),
     };
     coverage(
-        root,
+        runner,
+        q.adoption,
         q.previous.as_ref(),
         &q.candidate,
         &q.affected,
