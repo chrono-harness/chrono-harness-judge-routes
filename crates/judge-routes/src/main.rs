@@ -6,6 +6,7 @@ use verus_builtin_macros::verus;
 use vstd::prelude::*;
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary b2694c368c7664cfd48c2ea1593dffa8818c7638135640756e86673fce93d558 Read environment locales and embedded text for chinese_usage.
 fn usage_text() -> &'static str {
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
@@ -21,6 +22,15 @@ fn usage_text() -> &'static str {
 }
 
 verus! {
+pub fn query_exit<E>(outcome: Result<(), E>) -> (reply: (u8, Option<E>))
+    ensures match outcome {
+        Ok(()) => reply == (0u8, Option::<E>::None),
+        Err(error) => reply == (2u8, Some(error)),
+    },
+{
+    match outcome { Ok(()) => (0, None), Err(error) => (2, Some(error)) }
+}
+
 pub fn chinese_usage(language: &str) -> (chinese: bool)
     ensures chinese == (language@ == "zh"@ || language@ == "zh_CN"@ || language@ == "zh-CN"@),
 {
@@ -169,6 +179,7 @@ pub fn command(name: &str, extra: bool) -> (choice: Command)
 
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary aa4ebcc0898cee2182c633c260b11045138d52f43de5a826d6560fe59a4015e1 Serialize one JSON reply and propagate stdout write and flush errors.
 fn write_reply(
     reply: Result<serde_json::Value, String>,
     mut output: impl std::io::Write,
@@ -178,6 +189,7 @@ fn write_reply(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 0e4865c6dada23faf653bbef02e38fcf887e308ac19e85347ab201fa4377e88e Bind OS arguments and locked streams to the endpoint selected by command.
 fn main() -> std::process::ExitCode {
     use chrono_judge_routes::plan_query;
     let mut args = std::env::args_os().skip(1);
@@ -246,17 +258,17 @@ fn main() -> std::process::ExitCode {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 1e90b3ae47811d0712d9acb04d062421fc14475eafdab5865990e64391e437cc Write query_exit diagnostics to stderr and convert the status to ExitCode.
 fn report_result(result: Result<(), String>) -> std::process::ExitCode {
-    match result {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("{error}");
-            2.into()
-        }
+    let (code, failure) = query_exit(result);
+    if let Some(error) = failure {
+        eprintln!("{error}");
     }
+    code.into()
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 1dbb084f470f5c42fe8bb2e566ac0d8ce2587249e9071529c883899ee1d8bfb3 Resolve the invoked executable and replace the process through Unix CommandExt.
 fn judge_command() -> std::process::ExitCode {
     use std::os::unix::process::CommandExt;
     let invoked = std::env::args_os().next().map(std::path::PathBuf::from);

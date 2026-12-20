@@ -84,6 +84,45 @@ pub fn runner_response(success: bool, stdout: Vec<u8>, stderr: Vec<u8>, sent: Re
     }
 }
 
+pub fn valid_resource(name: &[u8]) -> (valid: bool)
+    ensures valid == (name.len() > 0 && !name@.contains(0u8)),
+{
+    let mut i = 0usize;
+    while i < name.len()
+        invariant i <= name.len(), forall|j: int| 0 <= j < i ==> name@[j] != 0u8,
+        decreases name.len() - i,
+    {
+        if name[i] == 0 {
+            assert(name@.contains(0u8));
+            return false;
+        }
+        i += 1;
+    }
+    i > 0
+}
+
+pub fn claim_resources<K: Ord + DeepView>(operation: &str, requested: &BTreeSet<K>, resources: &BTreeSet<K>)
+    -> (ok: bool)
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_set_inv(requested), btree_set_inv(resources),
+    ensures ok == (operation@.len() > 0 && requested.deep_view().subset_of(resources.deep_view())),
+{
+    !operation.is_empty() && predecessors_ready(requested, resources)
+}
+
+pub fn same_operations<K: Ord + DeepView>(actual: &BTreeSet<K>, declared: &BTreeSet<K>)
+    -> (ok: bool)
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_set_inv(actual), btree_set_inv(declared),
+    ensures ok == (actual.deep_view() == declared.deep_view()),
+{
+    if !predecessors_ready(actual, declared) || !predecessors_ready(declared, actual) {
+        return false;
+    }
+    assert(actual.deep_view() =~= declared.deep_view());
+    true
+}
+
 /// Admit each claimed priority ID at the rank given by its registration order.
 pub fn record_priority<K: Ord + DeepView>(ranks: &mut BTreeMap<K, usize>, id: K, name: &[u8], claimed: bool, rank: usize)
     -> (fresh: bool)
@@ -95,21 +134,7 @@ pub fn record_priority<K: Ord + DeepView>(ranks: &mut BTreeMap<K, usize>, id: K,
             old(ranks).deep_view().insert(id.deep_view(), rank)
         } else { old(ranks).deep_view() }),
 {
-    if !claimed || name.len() == 0 { return false; }
-    let mut i = 0;
-    while i < name.len()
-        invariant i <= name.len(), forall|j: int| 0 <= j < i ==> name@[j] != 0u8,
-            ranks == old(ranks), btree_map_inv(ranks),
-            vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
-        decreases name.len() - i,
-    {
-        if name[i] == 0 {
-            assert(name@.contains(0u8));
-            return false;
-        }
-        i += 1;
-    }
-    assert(!name@.contains(0u8));
+    if !claimed || !valid_resource(name) { return false; }
     ranks.insert(id, rank).is_none()
 }
 
@@ -189,6 +214,51 @@ pub fn predecessors_ready<K: Ord + DeepView>(required: &BTreeSet<K>, finished: &
     { finished.contains(key) })
 }
 
+
+/// Only add the next operation when every predecessor is earlier. The caller
+/// supplies the independently verified bound from the bounds proof root.
+pub fn graph_step<K: Ord + DeepView>(seen: &mut BTreeSet<K>, predecessors: &BTreeSet<K>, id: K, bounds: bool)
+    -> (result: Result<(), &'static str>)
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_set_inv(old(seen)), btree_set_inv(predecessors),
+    ensures btree_set_inv(final(seen)),
+        result.is_ok() == (bounds && predecessors.deep_view().subset_of(old(seen).deep_view())
+            && !old(seen).deep_view().contains(id.deep_view())),
+        final(seen).deep_view() == if result.is_ok() { old(seen).deep_view().insert(id.deep_view()) }
+            else { old(seen).deep_view() },
+        result matches Err(e) ==> e@ == "E_EXECUTION_PLAN: duplicate, unordered prerequisite or invalid bound"@,
+{
+    if bounds && predecessors_ready(predecessors, seen) && insert_once(seen, id) {
+        Ok(())
+    } else {
+        assert(seen.deep_view() =~= old(seen).deep_view());
+        Err("E_EXECUTION_PLAN: duplicate, unordered prerequisite or invalid bound")
+    }
+}
+
+pub fn admit_methods<V>(methods: &BTreeMap<String, V>) -> (result: Result<(), &'static str>)
+    requires vstd::laws_cmp::obeys_cmp::<String>(), vstd::laws_cmp::obeys_cmp_deep_eq::<String>(),
+        btree_map_inv(methods),
+    ensures result.is_ok() == !methods@.dom().map(|k: String| k@).contains("validate.delta"@),
+        result matches Err(e) ==> e@ == "E_ROUTE_AMBIGUOUS: validate.delta"@,
+{
+    broadcast use vstd::set::Set::lemma_map_contains;
+    proof { reveal(vstd::laws_cmp::obeys_cmp_ord); }
+    let reserved = "validate.delta".to_string();
+    if methods.contains_key(&reserved) {
+        let ghost stored = choose|k: String| #[trigger] methods@.contains_key(k)
+            && vstd::std_specs::cmp::OrdSpec::cmp_spec(&reserved, &k) is Equal;
+        assert(stored@ == reserved@);
+        Err("E_ROUTE_AMBIGUOUS: validate.delta")
+    } else {
+        assert forall|k: String| #[trigger] methods@.contains_key(k) implies k@ != reserved@ by {
+            if k@ == reserved@ {
+                assert(vstd::std_specs::cmp::OrdSpec::cmp_spec(&reserved, &k) is Equal);
+            }
+        }
+        Ok(())
+    }
+}
 
 /// A node carries its original operation data and the union of its declared predecessors.
 pub type OperationGraph<V> = BTreeMap<String, (V, BTreeSet<String>)>;
@@ -601,6 +671,57 @@ pub fn apply_retirement<K: Ord + DeepView, E>(selected: &mut BTreeSet<K>, result
     }
 }
 
+/// argv[0] must name the executable. No omitted, extra or reordered arguments.
+pub fn invocation_matches(observed: &[String], executable: &str, argv: &[String]) -> (ok: bool)
+    ensures ok == (observed.len() == argv.len() + 1 && observed@[0]@ == executable@
+        && forall|i: int| 0 <= i < argv.len() ==> observed@[i + 1]@ == argv@[i]@),
+{
+    if observed.len() == 0 || observed.len() - 1 != argv.len()
+        || !str::eq(observed[0].as_str(), executable) { return false; }
+    let mut i = 0usize;
+    while i < argv.len()
+        invariant i <= argv.len(), observed.len() == argv.len() + 1, observed@[0]@ == executable@,
+            forall|j: int| 0 <= j < i ==> observed@[j + 1]@ == argv@[j]@,
+        decreases argv.len() - i,
+    {
+        if !String::eq(&observed[i + 1], &argv[i]) {
+            assert(observed@[i as int + 1]@ != argv@[i as int]@);
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Preserve the first computation error. A mismatched earlier field must
+/// never be rescued by later output or compiler evidence.
+pub fn receipt_checks<E, S, I, O, D>(target: bool, seal: S, tool: bool, inputs: I, fits: bool, stdout: O, stderr: D)
+    -> (result: Result<bool, E>)
+where S: FnOnce() -> Result<bool, E>, I: FnOnce() -> Result<bool, E>, O: FnOnce() -> bool, D: FnOnce() -> bool,
+    requires seal.requires(()), inputs.requires(()), stdout.requires(()), stderr.requires(()),
+    ensures if !target { result == Ok::<bool, E>(false) } else {
+        exists|s: Result<bool, E>| #[trigger] seal.ensures((), s) && match s {
+            Err(_) | Ok(false) => result == s,
+            Ok(true) => if !tool { result == Ok::<bool, E>(false) } else {
+                exists|input: Result<bool, E>| #[trigger] inputs.ensures((), input) && match input {
+                    Err(_) | Ok(false) => result == input,
+                    Ok(true) => if !fits { result == Ok::<bool, E>(false) } else {
+                        exists|out: bool| #[trigger] stdout.ensures((), out) && if !out {
+                            result == Ok::<bool, E>(false)
+                        } else {
+                            exists|err: bool| #[trigger] stderr.ensures((), err)
+                                && result == Ok::<bool, E>(err)
+                        }
+                    },
+                }
+            },
+        }
+    },
+{
+    if !target || !seal()? || !tool || !inputs()? || !fits { return Ok(false); }
+    Ok(stdout() && stderr())
+}
+
 pub fn receipt_target_matches(plan: &String, expected_plan: &String, operation: &String, expected_operation: &String)
     -> (matches: bool)
     ensures matches == (plan@ == expected_plan@ && operation@ == expected_operation@),
@@ -803,10 +924,18 @@ where
     environment()
 }
 
+pub fn admit_process(matches: bool) -> (result: Result<(), &'static str>)
+    ensures result.is_ok() == matches,
+        result matches Err(e) ==> e@ == "E_PROCESS_EVIDENCE: unsuccessful or inconsistent retained process"@,
+{
+    if matches { Ok(()) }
+    else { Err("E_PROCESS_EVIDENCE: unsuccessful or inconsistent retained process") }
+}
 }
 
 /// Pure validation of successful retained observations, shared with full consumers.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary a1bed6f42ad0d4d1d2110cab3bab1ff525170416147bde66a74d529f0f5b8190 Hash native process bytes and decode lossy UTF-8 for probe_matches and admit_process.
 pub fn process_success(p: &crate::ProcessResult) -> Result<(), String> {
     let matches = probe_matches(
         p.exit_code,
@@ -827,9 +956,5 @@ pub fn process_success(p: &crate::ProcessResult) -> Result<(), String> {
         },
         || Ok(p.environment_digest == crate::digest(&p.environment)?),
     )?;
-    if matches {
-        Ok(())
-    } else {
-        Err("E_PROCESS_EVIDENCE: unsuccessful or inconsistent retained process".into())
-    }
+    Ok(admit_process(matches)?)
 }

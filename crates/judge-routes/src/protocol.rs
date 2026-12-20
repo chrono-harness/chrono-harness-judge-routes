@@ -5,6 +5,33 @@ use verus_builtin_macros::verus;
 use vstd::prelude::*;
 
 verus! {
+#[cfg_attr(not(verus_keep_ghost), derive(Deserialize, Serialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields))]
+pub enum Scope {
+    Unit { unit: String },
+    Collect { manifest: String },
+}
+
+pub fn route_scope(scope: &Option<Scope>) -> (route: (Option<&String>, bool))
+    ensures match scope {
+        None => route == (Option::<&String>::None, false),
+        Some(Scope::Unit { unit }) => route == (Some(unit), false),
+        Some(Scope::Collect { .. }) => route == (Option::<&String>::None, true),
+    },
+{
+    match scope {
+        None => (None, false),
+        Some(Scope::Unit { unit }) => (Some(unit), false),
+        Some(Scope::Collect { .. }) => (None, true),
+    }
+}
+
+pub fn collection_request(scope: &Option<Scope>, same_checkout: bool) -> (ok: bool)
+    ensures ok == (same_checkout && scope matches Some(Scope::Collect { .. })),
+{
+    same_checkout && route_scope(scope).1
+}
+
 /// Registration uses a null request ID only for unbound document queries.
 pub fn request_matches(expected: Option<&String>, returned: Option<&String>) -> (matches: bool)
     ensures matches == match (expected, returned) {
@@ -84,13 +111,6 @@ pub struct Request {
     pub config_path: String,
     checkout: Value,
     runner: Value,
-}
-#[cfg(not(verus_keep_ghost))]
-#[derive(Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum Scope {
-    Unit { unit: String },
-    Collect { manifest: String },
 }
 #[cfg(not(verus_keep_ghost))]
 #[derive(Debug, Deserialize, Serialize)]

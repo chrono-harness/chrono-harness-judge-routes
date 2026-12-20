@@ -4,6 +4,34 @@ use verus_builtin_macros::verus;
 use vstd::prelude::*;
 
 verus! {
+/// A missing producer, missing Routes entry or malformed dependency row
+/// cannot justify dropping the forwarded observations.
+pub fn uncertain_sources(sources: usize, registered: bool) -> (forward: bool)
+    ensures forward == (sources == 0 || !registered),
+{
+    sources == 0 || !registered
+}
+
+pub fn forward_row(valid_id: bool, valid_after: bool, depends: bool, direct: bool) -> (forward: bool)
+    ensures forward == (!valid_id || !valid_after || (depends && !direct)),
+{
+    !valid_id || !valid_after || forward_output_edge(depends, direct)
+}
+
+pub enum SummaryReply { Decode, Status, Diagnostic }
+
+pub fn summary_reply(exit: i32, stderr: &[u8]) -> (reply: SummaryReply)
+    ensures match reply {
+        SummaryReply::Decode => exit == 0,
+        SummaryReply::Status => exit != 0 && (stderr.len() == 0 || (stderr.len() == 1 && stderr@[0] == 10)),
+        SummaryReply::Diagnostic => exit != 0 && stderr.len() > 0 && (stderr.len() != 1 || stderr@[0] != 10),
+    },
+{
+    if exit == 0 { SummaryReply::Decode }
+    else if use_exit_status(stderr) { SummaryReply::Status }
+    else { SummaryReply::Diagnostic }
+}
+
 /// An immediate consumer needs the Routes copy precisely when no identical
 /// producer of this output is also declared by that consumer.
 pub fn forward_output_edge(depends_on_routes: bool, receives_directly: bool) -> (forward: bool)
@@ -41,6 +69,7 @@ pub(crate) struct ImpactSummary {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 7ae24e350c6671e36ae0b7a5c548c1ee566d5fe0ef59ffedc0f3bd04dd8c4650 Invoke FILEMAP and decode JSON or UTF-8 diagnostics selected by summary_reply.
 pub(crate) fn decode(
     impact: &Value,
     protocol: &Value,
@@ -62,23 +91,26 @@ pub(crate) fn decode(
     let input = serde_json::to_vec(impact).map_err(|error| format!("E_IMPACT: {error}"))?;
     let (exit_code, stdout, stderr) =
         run(&command, &input).map_err(|error| format!("E_IMPACT: {error}"))?;
-    if exit_code != 0 {
-        if use_exit_status(&stderr) {
-            return Err(format!(
-                "E_IMPACT: FILEMAP impact-summary exited with {exit_code}"
-            ));
+    match summary_reply(exit_code, &stderr) {
+        SummaryReply::Decode => {
+            serde_json::from_slice(&stdout).map_err(|error| format!("E_IMPACT: {error}"))
         }
-        let diagnostic =
-            std::str::from_utf8(&stderr).map_err(|error| format!("E_IMPACT: {error}"))?;
-        let diagnostic = diagnostic.strip_suffix('\n').unwrap_or(diagnostic);
-        return Err(format!("E_IMPACT: {diagnostic}"));
+        SummaryReply::Status => Err(format!(
+            "E_IMPACT: FILEMAP impact-summary exited with {exit_code}"
+        )),
+        SummaryReply::Diagnostic => {
+            let diagnostic =
+                std::str::from_utf8(&stderr).map_err(|error| format!("E_IMPACT: {error}"))?;
+            let diagnostic = diagnostic.strip_suffix('\n').unwrap_or(diagnostic);
+            Err(format!("E_IMPACT: {diagnostic}"))
+        }
     }
-    serde_json::from_slice(&stdout).map_err(|error| format!("E_IMPACT: {error}"))
 }
 
 /// The registration view contains the fixed candidate registry used to schedule
 /// this request. Keep forwarding when any edge or producer cannot be established.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 1f25c3e80674c1baa201316e32d0adb2d7dc899ada8d57e9992d3ff1fa4365be Read JSON registry edges and producer equality for uncertain_sources and forward_row.
 pub(crate) fn needs_forwarding(
     judge: &str,
     field: &str,
@@ -94,17 +126,16 @@ pub(crate) fn needs_forwarding(
     let Some(rows) = bindings.as_array() else {
         return true;
     };
-    if sources.is_empty() || !rows.iter().any(|row| row["id"] == judge) {
+    if uncertain_sources(sources.len(), rows.iter().any(|row| row["id"] == judge)) {
         return true;
     }
     rows.iter().any(|row| {
         let Some(after) = row["after"].as_array() else {
             return true;
         };
-        if row["id"].as_str().is_none() || after.iter().any(|id| !id.is_string()) {
-            return true;
-        }
-        forward_output_edge(
+        forward_row(
+            row["id"].is_string(),
+            after.iter().all(Value::is_string),
             after.iter().any(|id| id == judge),
             after
                 .iter()

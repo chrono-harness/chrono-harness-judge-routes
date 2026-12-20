@@ -130,6 +130,7 @@ pub struct Tool {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary d67f84dfebde88232f08afb5f9fae0a99aa0b7d778a2aafecc5db25ef1b4d958 Send the tool probe request and decode the external process observation.
 pub fn tool(
     root: &Path,
     program: &str,
@@ -143,6 +144,7 @@ pub fn tool(
     serde_json::from_slice(&raw).map_err(|e| e.to_string())
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 385ab2969d701c06f6321d84775dffdc10442d7e3c49e62b88ba1145730734d2 Transport JSON to the installed compiler evidence owner and decode its reply.
 pub(crate) fn compiler(input: Value) -> Result<Value, String> {
     let root = std::env::current_dir().map_err(|e| e.to_string())?;
     let raw = crate::registration::runner(&root, "compiler-output-v1", &input)?;

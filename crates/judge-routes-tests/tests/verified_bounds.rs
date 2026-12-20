@@ -10,7 +10,34 @@ use verus_builtin_macros::verus;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, vpanic as panic};
 
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn path_components_are_checked_at_both_ends() {
+    use policy::timeout_bounds::valid_relative_path;
+    for path in [
+        "", "/", ".", "./p", "p/..", "../p", "a/../b", "a\0b", "a\rb", "a\nb", "a\\b",
+    ] {
+        assert!(!valid_relative_path(path.as_bytes()), "{path:?}");
+    }
+    for path in ["x", ".hidden", "a/./b", "a//b", "a/.../b", "a/..b", "..a/b"] {
+        assert!(valid_relative_path(path.as_bytes()), "{path:?}");
+    }
+}
+
 verus! {
+
+#[cfg_attr(not(verus_keep_ghost), test)]
+fn canonical_decimal_and_capacity_edges() {
+    use policy::timeout_bounds::{dispatch_capacity, exact_decimal};
+    let below = exact_decimal(9007199254740991, true);
+    let exact = exact_decimal(9007199254740992, true);
+    let padded = exact_decimal(9007199254740992, false);
+    expect(!below && exact && !padded);
+    let default = dispatch_capacity(None);
+    let zero = dispatch_capacity(Some(0));
+    let max = dispatch_capacity(Some(usize::MAX));
+    expect(default.unwrap() == 1 && zero.is_err() && max.unwrap() == usize::MAX);
+}
 
 #[cfg(verus_keep_ghost)]
 fn exact_timeout_edges() {

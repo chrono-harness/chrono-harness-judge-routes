@@ -17,7 +17,98 @@ mod fixture_process;
 #[path = "../examples/release_observation.rs"]
 mod release_observation;
 
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn feature_consumers_retain_only_the_target_tools_plan_order() {
+    let rows = [("build", "third"), ("verify", "second"), ("build", "first")];
+    let names = library::consumers(&rows, "build", |row| *row);
+    assert_eq!(names, ["third", "first"]);
+    assert!(library::consumers(&rows, "unused", |row| *row).is_empty());
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn object_ids_and_stage_bindings_are_unambiguous() {
+    use library::plan_query::{check_candidate, native_entry, stage_allowed, valid_owner};
+    use library::source_plan::valid_object_id;
+    for n in [0, 39, 40, 41, 63, 64, 65] {
+        let id = vec![b'a'; n];
+        assert_eq!(valid_object_id(&id, true), n == 40 || n == 64);
+        assert_eq!(valid_object_id(&id, false), n == 64);
+        assert!(check_candidate(&id, false).is_err());
+    }
+    for bad in [b'A', b'g', b'/', 0, 255] {
+        let mut id = [b'0'; 40];
+        id[39] = bad;
+        assert!(check_candidate(&id, true).is_err());
+    }
+    assert!(valid_owner(b"owner-9"));
+    assert!(!valid_owner(b"") && !valid_owner(b"X") && !valid_owner(b"a_b"));
+    assert!(native_entry("check", "chrono-harness", true));
+    assert!(!native_entry("check", "other", true));
+    assert!(!native_entry("check", "chrono-harness", false));
+    assert!(!stage_allowed(true, false, false));
+    assert!(!stage_allowed(false, true, false));
+    assert!(!stage_allowed(false, false, true));
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn receipt_rejection_preserves_the_first_error_and_skips_later_hashes() {
+    use policy::{invocation_matches, receipt_checks};
+    let args = vec![String::from("a"), String::from("b")];
+    let mut actual = vec![String::from("exe"), String::from("a"), String::from("b")];
+    assert!(invocation_matches(&actual, "exe", &args));
+    actual.swap(1, 2);
+    assert!(!invocation_matches(&actual, "exe", &args));
+    let error = receipt_checks(
+        true,
+        || Err("seal"),
+        true,
+        || panic!(),
+        true,
+        || panic!(),
+        || panic!(),
+    );
+    assert_eq!(error, Err("seal"));
+    let streams = receipt_checks(
+        true,
+        || Ok::<_, ()>(true),
+        true,
+        || Ok(true),
+        true,
+        || false,
+        || panic!(),
+    );
+    assert_eq!(streams, Ok(false));
+    let bad_stderr = receipt_checks(
+        true,
+        || Ok::<_, ()>(true),
+        true,
+        || Ok(true),
+        true,
+        || true,
+        || false,
+    );
+    assert_eq!(bad_stderr, Ok(false));
+}
+
 verus! {
+#[cfg(verus_keep_ghost)]
+fn version_feature_exclusivity() {
+    use policy::library::{version_constraint, feature_request, feature_response};
+    let valid = version_constraint(Some(7u8), false, false, false);
+    let conflict = version_constraint(Some(7u8), false, false, true);
+    let blank = version_constraint(Some(7u8), false, true, false);
+    let absent = version_constraint(None::<u8>, true, false, true);
+    let no_consumer = feature_request(0, Some(1));
+    let empty = feature_request(1, Some(0));
+    let malformed = feature_response(Some(2), Some(true));
+    let ok = feature_response(Some(1), Some(true));
+    assert(valid == Ok::<Option<u8>, &'static str>(Some(7)));
+    assert(conflict.is_err() && blank.is_err() && absent.is_ok());
+    assert(no_consumer.is_err() && empty.is_err() && malformed.is_err() && ok.is_ok());
+}
 #[cfg(verus_keep_ghost)]
 fn usage_language_examples() {
     let zh = policy::cli::chinese_usage("zh_CN");

@@ -13,7 +13,7 @@ pub use evidence::{CompiledArtifact, OutputContract, ProcessResult, Tool};
 #[cfg(not(verus_keep_ghost))]
 pub mod protocol;
 #[cfg(not(verus_keep_ghost))]
-use protocol::{Request, Scope};
+use protocol::Request;
 
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;
@@ -21,6 +21,139 @@ use verus_builtin_macros::verus;
 use vstd::prelude::*;
 
 verus! {
+
+/// Keep exactly the operations bound to the requested tool, in plan order.
+/// The caller projects the borrowed wire fields without copying strings.
+pub fn consumers<'a, T, F>(operations: &'a [T], id: &str, fields: F) -> (out: Vec<&'a str>)
+where F: Fn(&'a T) -> (&'a str, &'a str),
+    requires forall|op: &'a T| fields.requires((op,)),
+    ensures exists|rows: Seq<(&str, &str)>| rows.len() == operations.len()
+        && (forall|j: int| 0 <= j < rows.len() ==> fields.ensures((&operations@[j],), #[trigger] rows[j]))
+        && out@ == rows.filter(|row: (&str, &str)| row.0@ == id@).map_values(|row: (&str, &str)| row.1),
+{
+    let mut out = Vec::<&str>::new();
+    let mut i = 0usize;
+    let ghost mut rows: Seq<(&str, &str)> = Seq::empty();
+    let ghost accepts = |row: (&str, &str)| row.0@ == id@;
+    let ghost name = |row: (&str, &str)| row.1;
+    while i < operations.len()
+        invariant i <= operations.len(), rows.len() == i,
+            accepts == (|row: (&str, &str)| row.0@ == id@),
+            name == (|row: (&str, &str)| row.1),
+            forall|op: &'a T| fields.requires((op,)),
+            forall|j: int| 0 <= j < i ==> fields.ensures((&operations@[j],), #[trigger] rows[j]),
+            out@ == rows.filter(accepts).map_values(name),
+        decreases operations.len() - i,
+    {
+        let pair = fields(&operations[i]);
+        if str::eq(pair.0, id) { out.push(pair.1); }
+        proof {
+            rows.lemma_filter_push(pair, accepts);
+            let kept = rows.filter(accepts);
+            assert(accepts(pair) == (pair.0@ == id@));
+            if accepts(pair) {
+                assert(rows.push(pair).filter(accepts) == kept.push(pair));
+                assert(kept.push(pair).map_values(name) =~= kept.map_values(name).push(pair.1));
+            } else {
+                assert(rows.push(pair).filter(accepts) == kept);
+            }
+            assert(out@ =~= rows.push(pair).filter(accepts).map_values(name));
+            rows = rows.push(pair);
+        }
+        i += 1;
+    }
+    assert(rows.len() == operations.len());
+    out
+}
+
+/// Preserve the original observations on rejection. Only a completed
+/// evaluation may substitute successful outputs and emit a passing status.
+pub fn verdict<T, E>(outcome: Result<T, E>, original: T) -> (reply: (&'static str, T, Option<E>))
+    ensures match outcome {
+        Ok(result) => reply.0@ == "pass"@ && reply.1 == result && reply.2.is_none(),
+        Err(message) => reply.0@ == "fail"@ && reply.1 == original && reply.2 == Some(message),
+    },
+{
+    match outcome {
+        Ok(result) => ("pass", result, None),
+        Err(message) => ("fail", original, Some(message)),
+    }
+}
+
+/// Only retired tests require a Registration decision. Pass the original
+/// obligations to exactly one branch, including an empty current selection.
+pub fn global_selection<T, U, E, D, R>(tests: T, retired: Vec<String>, direct: D, resolve: R)
+    -> (result: Result<U, E>)
+where D: FnOnce(T) -> U, R: FnOnce(T, Vec<String>) -> Result<U, E>,
+    requires direct.requires((tests,)), resolve.requires((tests, retired)),
+    ensures if retired.len() == 0 {
+        result matches Ok(names) && direct.ensures((tests,), names)
+    } else { resolve.ensures((tests, retired), result) },
+{
+    if retired.is_empty() { Ok(direct(tests)) } else { resolve(tests, retired) }
+}
+
+/// Collection reconstructs the unobserved graph. Unit and full execution
+/// must prepare the actual tools. Both paths consume the same inputs.
+pub fn prepare_for_scope<A, T, E, C, L>(collect: bool, inputs: A, collection: C, live: L)
+    -> (result: Result<T, E>)
+where C: FnOnce(A) -> Result<T, E>, L: FnOnce(A) -> Result<T, E>,
+    requires collection.requires((inputs,)), live.requires((inputs,)),
+    ensures if collect { collection.ensures((inputs,), result) } else { live.ensures((inputs,), result) },
+{
+    if collect { collection(inputs) } else { live(inputs) }
+}
+
+pub fn version_constraint<T>(declared: Option<T>, absent_or_null: bool, blank: bool, features: bool)
+    -> (result: Result<Option<T>, &'static str>)
+    ensures
+        result.is_ok() == (if declared.is_some() { !blank && !features } else { absent_or_null }),
+        result matches Ok(value) ==> value == declared,
+        result matches Err(reason) ==> reason@ == "E_TOOL_BINDING: invalid or conflicting expected_version"@,
+{
+    match declared {
+        Some(value) if !blank && !features => Ok(Some(value)),
+        None if absent_or_null => Ok(None),
+        _ => Err("E_TOOL_BINDING: invalid or conflicting expected_version"),
+    }
+}
+
+pub fn feature_request(consumers: usize, requirements: Option<usize>) -> (result: Result<(), &'static str>)
+    ensures result.is_ok() == (consumers > 0 && (requirements matches Some(n) && n > 0)),
+        result matches Err(reason) ==> reason@ == "E_TOOL_BINDING: missing version_requirements or consumers"@,
+{
+    match requirements {
+        Some(n) if n > 0 && consumers > 0 => Ok(()),
+        _ => Err("E_TOOL_BINDING: missing version_requirements or consumers"),
+    }
+}
+
+pub fn feature_response(keys: Option<usize>, ok: Option<bool>) -> (result: Result<(), &'static str>)
+    ensures result.is_ok() == (keys == Some(1usize) && ok == Some(true)),
+        result matches Err(reason) ==> reason@ == "E_TOOL_BINDING: invalid tool-version-v1 reply"@,
+{
+    match (keys, ok) {
+        (Some(1), Some(true)) => Ok(()),
+        _ => Err("E_TOOL_BINDING: invalid tool-version-v1 reply"),
+    }
+}
+
+pub fn live_failure_details(live: bool, exit: i32, failure: bool) -> (show: bool)
+    ensures show == (live && (exit != 0 || failure)),
+{
+    live && (exit != 0 || failure)
+}
+
+pub fn normalize_integer(unsigned: Option<u64>, signed: Option<i64>) -> (convert: bool)
+    ensures convert == ((unsigned matches Some(n) && n > 9007199254740991)
+        || (signed matches Some(n) && n < -9007199254740991)),
+{
+    match (unsigned, signed) {
+        (Some(n), _) if n > 9007199254740991u64 => true,
+        (_, Some(n)) if n < -9007199254740991i64 => true,
+        _ => false,
+    }
+}
 
 /// ASCII encoding of one hexadecimal digit of a digest.
 fn hex_digit(n: u8) -> (digit: u8)
@@ -134,6 +267,7 @@ where
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 78604ffcc399b0f39e1bed58e47df47cb2cff712f16aff671172fe22214d0520 The sha2 implementation supplies digest bytes for the verified hex_pair encoder.
 pub fn sha256(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let mut encoded = String::with_capacity(64);
@@ -147,22 +281,21 @@ pub fn sha256(bytes: &[u8]) -> String {
 /// Semantic JSON identities use RFC 8785 binary64 numbers. Execution bounds
 /// provide their exact typed wire representation before this shared hash.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 9de2a158262c7f27e0c956d7d0fbf34493780b917a19cd728712647f9c7a60f1 Convert arbitrary Serialize implementations to JSON before canonical hashing.
 pub fn digest<T: serde::Serialize>(value: &T) -> Result<String, String> {
     let value = serde_json::to_value(value).map_err(|e| e.to_string())?;
     digest_value(value)
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 3c087676e9acceb37f6da76aa4aaa3dc8bf924579e45ce286968c08ded13387e Canonicalize JSON with serde_jcs before hashing the encoded bytes.
 fn digest_value(mut value: Value) -> Result<String, String> {
+    // verus-boundary d3b32840f74a761423272a09896f69411bb630ea37f186081de2fa694abc01ab Walk serde_json containers and convert numbers selected by normalize_integer through binary64.
     fn binary64(value: &mut Value) {
         match value {
             Value::Array(values) => values.iter_mut().for_each(binary64),
             Value::Object(fields) => fields.values_mut().for_each(binary64),
-            Value::Number(n)
-                if n.as_u64().is_some_and(|n| n > serde_jcs::MAX_SAFE_INTEGER)
-                    || n.as_i64()
-                        .is_some_and(|n| n < -(serde_jcs::MAX_SAFE_INTEGER as i64)) =>
-            {
+            Value::Number(n) if normalize_integer(n.as_u64(), n.as_i64()) => {
                 *value = Value::from(n.as_f64().expect("finite JSON number"));
             }
             _ => {}
@@ -234,6 +367,7 @@ pub struct Execution {
 }
 #[cfg(not(verus_keep_ghost))]
 impl Execution {
+    // verus-boundary 48186909c6bec43c7932b187549154796d5231aed3ef83ee306533361b51dbb2 Remove identity from serialized plan JSON and observe exact wire bounds for admit_plan_schema.
     fn digest(&self) -> Result<String, String> {
         let mut value = serde_json::to_value(self).map_err(|e| e.to_string())?;
         value.as_object_mut().unwrap().remove("identity");
@@ -252,26 +386,23 @@ impl Execution {
         })?;
         digest_value(value)
     }
+    // verus-boundary 0ca57f8c0d612892ce799d40d631fd206aedf6562d212926bcc0e4bf3df12f22 Supply the canonical plan digest and native operation fields to plan_identity_matches and graph_step.
     fn validate_graph(&self) -> Result<(), String> {
         if !verified_admission::plan_identity_matches(&self.identity, &self.digest()?) {
             return Err("E_PLAN_IDENTITY".into());
         }
         let mut preceding = BTreeSet::new();
         for op in &self.operations {
-            if !verified_admission::predecessors_ready(&op.predecessors, &preceding)
-                || !verified_admission::insert_once(&mut preceding, op.method.operation.clone())
-                || !verified_bounds::valid_execution_bounds(
-                    op.timeout_seconds,
-                    op.output_limit_bytes,
-                )
-            {
-                return Err(
-                    "E_EXECUTION_PLAN: duplicate, unordered prerequisite or invalid bound".into(),
-                );
-            }
+            verified_admission::graph_step(
+                &mut preceding,
+                &op.predecessors,
+                op.method.operation.clone(),
+                verified_bounds::valid_execution_bounds(op.timeout_seconds, op.output_limit_bytes),
+            )?;
         }
         Ok(())
     }
+    // verus-boundary 3061bf4ccf3739273c05806e173833801d115f71f82eac2f59736ecc13083788 Bind the optional serialized scheduling policy to graph and dispatch validation.
     pub fn validate(&self) -> Result<(), String> {
         self.validate_graph()?;
         if let Some(policy) = &self.scheduling {
@@ -279,6 +410,7 @@ impl Execution {
         }
         Ok(())
     }
+    // verus-boundary e58775256945a4834ccf356db3f39d0a1f2344e8e92c8f57309812bb16edeb1c Replace policy on a validated native plan and reseal its wire identity before revalidation.
     pub fn with_scheduling(mut self, policy: Option<Scheduling>) -> Result<Self, String> {
         self.validate()?;
         self.schema = "chrono-execution-plan/v2".into();
@@ -289,11 +421,13 @@ impl Execution {
     }
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 778c2fab72cc965530850fb72e2bfbed892aba7ef2572c19d51e159299121c79 Project opaque request observations and effective inputs into the JSON binding.
 pub fn binding(req: &Request, inputs: &Value) -> Value {
     json!({"base":req.base.commit,"base_tree":req.base.tree,"candidate":req.candidate.commit,"candidate_tree":req.candidate.tree,"registry":req.registries.digest,"context":req.context.sha256,"inputs":inputs,"entry":req.observations["entry"],"run":req.observations["run"],"operation_state":req.observations["report_path"].as_str().map(|path| operation_state_path(path, &req.observations["run"]))})
 }
 /// Keep operation originals beside the report selected by the existing owner.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary ecfe0a98984d5a979f6cda5de6312ed1ab45d1bea24950b4a8a56cf2c8124cff Hash the JSON run value for operation_directory.
 pub fn operation_state_path(report_path: &str, run: &Value) -> String {
     plan_query::operation_directory(
         report_path,
@@ -301,6 +435,7 @@ pub fn operation_state_path(report_path: &str, run: &Value) -> String {
     )
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 53407d1483b8fda80020096c95197086759ddee4b7b31fa60c4cda11621f0b2b Read JSON coordinates for plan_argument and send compiler output templates to the binding owner.
 pub fn expand(argv: &[String], binding: &Value) -> Result<Vec<String>, String> {
     let base = binding["base"].as_str().unwrap_or("");
     let candidate = binding["candidate"].as_str().unwrap_or("");
@@ -323,6 +458,7 @@ pub fn expand(argv: &[String], binding: &Value) -> Result<Vec<String>, String> {
 }
 /// Merge explicit sequences into a DAG before observing tools or launching any command.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 3d966b58344b2dc859db897eb486694bc6f3c0a3926267ce2f7d65009433cde2 Project Serde plan steps and borrowed methods through admit_method, merge_operation and order_operations with named diagnostics.
 pub fn order(
     selected: &BTreeSet<String>,
     plans: &BTreeMap<String, Plan>,
@@ -376,6 +512,7 @@ pub fn order(
     Ok((chosen, ordered))
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 82965803ff2bca66f60a45efa76333ec40d0f1e3026fe6091abf7ca2aad1b828 Bind the filesystem root and unscheduled caller inputs to the shared preparation entry.
 pub fn prepare(
     root: &Path,
     binding: Value,
@@ -403,6 +540,7 @@ pub fn prepare(
 }
 /// Registered full/scoped callers share one preparation owner and process engine.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 302f2a5fc3d416b95ac9a5ed0aa9c7b06ebb94e4bccdb21e664e279fa76fb00f Read tool JSON, resolve the root and supply probe and consumer fields to retain_or_observe and consumers.
 pub fn prepare_scheduled(
     root: &Path,
     binding: Value,
@@ -463,7 +601,16 @@ pub fn prepare_scheduled(
                 op.method.owner, op.method.operation
             )
         })?;
-        check_features(t, &tool, || consumers(&operations, id), commands::query)?;
+        check_features(
+            t,
+            &tool,
+            || {
+                consumers(&operations, id, |op| {
+                    (&op.method.tool, &op.method.operation)
+                })
+            },
+            commands::query,
+        )?;
         tools.insert(id.clone(), tool);
     }
     let mut plan = Execution {
@@ -485,6 +632,7 @@ pub use verified_admission::process_success;
 
 /// Construct the current global declaration graph without observing any business executable.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 7ff3994efd0aca43060c7c4d966de44a5e161efb387305716729b11297c36bb7 Encode the ordered declaration graph at the original root and calculate its wire identity.
 pub fn prepare_collection(
     root: &Path,
     binding: Value,
@@ -513,6 +661,7 @@ pub fn prepare_collection(
     Ok(plan)
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 229a08413e8b82257fe41d7f02fb744c9794898f69382948f79dc660429bf679 Supply recorded paths and environment to the retained branch of accept_tool_version.
 pub fn validate_retained_tool(
     tool: &Tool,
     program: &str,
@@ -524,6 +673,7 @@ pub fn validate_retained_tool(
     validate_tool_inner(tool, program, argv, env, root, expected, ToolUse::Retained)
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary acb589ab28c3ed8d599c1c9c2f7f01b26695ecbe6d886d28719fddf00e27eedc Supply live filesystem observations to the live branch of accept_tool_version.
 pub fn validate_tool(
     tool: &Tool,
     program: &str,
@@ -541,29 +691,21 @@ enum ToolUse {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary f7b6606ae316df954cddca68fb7dae3d6df4f1c4332b8153f77b60c690080339 Map JSON null, string and whitespace observations to version_constraint.
 fn expected_version(declared: &Value) -> Result<Option<&str>, String> {
-    match declared.get("expected_version") {
-        Some(Value::String(value))
-            if !value.trim().is_empty() && declared.get("version_requirements").is_none() =>
-        {
-            Ok(Some(value))
-        }
-        None | Some(Value::Null) => Ok(None),
-        _ => Err("E_TOOL_BINDING: invalid or conflicting expected_version".into()),
-    }
-}
-
-#[cfg(not(verus_keep_ghost))]
-fn consumers<'a>(operations: &'a [Operation], id: &str) -> Vec<&'a str> {
-    operations
-        .iter()
-        .filter(|op| op.method.tool == id)
-        .map(|op| op.method.operation.as_str())
-        .collect()
+    let field = declared.get("expected_version");
+    let value = field.and_then(Value::as_str);
+    Ok(version_constraint(
+        value,
+        matches!(field, None | Some(Value::Null)),
+        value.is_some_and(|v| v.trim().is_empty()),
+        declared.get("version_requirements").is_some(),
+    )?)
 }
 
 /// Run the owner's pure version check only after validating the observed process.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 920bd58686c4e6e1836bf04142c66fbcfd895f743a82c493ea8b4bdd326ff1bb Transport feature_request inputs and project the tool-version JSON response for feature_response.
 fn check_features<'a>(
     declaration: &Value,
     tool: &Tool,
@@ -574,19 +716,16 @@ fn check_features<'a>(
         return Ok(());
     };
     let selected = selected();
-    if selected.is_empty() || !requirements.as_array().is_some_and(|r| !r.is_empty()) {
-        return Err("E_TOOL_BINDING: missing version_requirements or consumers".into());
-    }
+    feature_request(selected.len(), requirements.as_array().map(Vec::len))?;
     let input =
         json!({"requirements":requirements,"consumers":selected,"stdout":tool.version.stdout});
     let result: Value =
         serde_json::from_slice(&query("tool-version-v1", &input)?).map_err(|e| e.to_string())?;
-    if result != json!({"ok":true}) {
-        return Err("E_TOOL_BINDING: invalid tool-version-v1 reply".into());
-    }
+    feature_response(result.as_object().map(|m| m.len()), result["ok"].as_bool())?;
     Ok(())
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 7b1345d7f3ceb3a1974a87add834a92977b208c17d9f07cf620bc0cd55f02277 Supply filesystem, lossy stderr and process observations to retained_version_matches and accept_tool_version.
 fn validate_tool_inner(
     tool: &Tool,
     program: &str,
@@ -599,7 +738,11 @@ fn validate_tool_inner(
     let actual = &tool.version;
     process_success(actual).map_err(|e| {
         let mut message = format!("E_TOOL_BINDING: {e}");
-        if matches!(usage, ToolUse::Live) && (actual.exit_code != 0 || actual.failure.is_some()) {
+        if live_failure_details(
+            matches!(usage, ToolUse::Live),
+            actual.exit_code,
+            actual.failure.is_some(),
+        ) {
             let stderr: String = String::from_utf8_lossy(&actual.stderr_bytes)
                 .chars()
                 .take(256)
@@ -620,11 +763,7 @@ fn validate_tool_inner(
             absolute_path: tool.path.is_absolute(),
             same_basename: tool.path.file_name().and_then(|s| s.to_str()) == Some(&tool.basename),
             same_executable: actual.executable == tool.path,
-            same_argv: actual
-                .argv
-                .iter()
-                .map(String::as_str)
-                .eq(std::iter::once(executable).chain(argv.iter().map(String::as_str))),
+            same_argv: verified_admission::invocation_matches(&actual.argv, executable, argv),
             same_directory: actual.cwd == root,
             same_environment: actual.environment == *env,
             same_stdout_bytes: actual.stdout.as_bytes() == actual.stdout_bytes,
@@ -644,6 +783,7 @@ fn validate_tool_inner(
     Ok(())
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 62e84ab130a7d8526ccedf82b75b504f09fd64d20bb13b4f617578d54ede9cfe Resolve path equality and JSON registry matches for admit_tool_origin.
 pub fn tool_origin_matches(
     root: &Path,
     program: &str,
@@ -674,6 +814,7 @@ pub fn tool_origin_matches(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary ea393226ffef847cbbe3dcdc9bea05b576f0539537aacb1cb364e55d47db1bf5 Send the template and binding JSON to the installed invocation checker.
 pub fn validate_invocation(
     root: &Path,
     entry: &Value,
@@ -690,6 +831,7 @@ pub fn validate_invocation(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary bcbe3f2c1fb345e7a7ab5620f39fc8d1beef122cd4d013ea5ce12e2f1503a1f0 Serialize the original request for the runner invocation checker.
 fn canonical(req: &Request, config: &Value) -> Result<(), String> {
     let bytes = registration::runner(
         &req.candidate.root,
@@ -704,24 +846,34 @@ fn canonical(req: &Request, config: &Value) -> Result<(), String> {
 /// contribution-sized plan and cannot make a selector hide a global cycle or
 /// replacement obligation.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary fa67551b0ba3e939a84fea1da027dc11cb26452b9bfbe43bbba59a681e0df203 Decode registered units for route_scope and map select errors to the original request ID.
 fn unit_selection(
     req: &Request,
     selected: &BTreeSet<String>,
     plans: &BTreeMap<String, Plan>,
 ) -> Result<BTreeSet<String>, String> {
-    let Some(scope) = &req.scope else {
+    let (unit, collection) = protocol::route_scope(&req.scope);
+    if unit.is_none() && !collection {
         return Ok(selected.clone());
     };
     let definitions = validate_unit_assignments(&req.observations["execution_units"], plans)?;
-    match scope {
-        Scope::Unit { unit } => crate::units::select(&definitions, selected, unit)
-            .map_err(|e| format!("E_UNIT_ASSIGNMENT: {e}")),
-        Scope::Collect { .. } => Ok(selected.clone()),
+    match unit {
+        Some(unit) => crate::units::select(unit.as_bytes(), definitions.get(unit), selected)
+            .map_err(|error| match error {
+                units::SelectionError::InvalidId => {
+                    format!("E_UNIT_ASSIGNMENT: invalid CI unit ID: {unit:?}")
+                }
+                units::SelectionError::Unregistered => {
+                    "E_UNIT_ASSIGNMENT: unregistered CI unit".to_owned()
+                }
+            }),
+        None => Ok(selected.clone()),
     }
 }
 
 /// Validate the explicit assignment independently of invocation or SDK acquisition.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 3183d8b46ba977c0aab4f2c23e3bea369642acda4e53a54396723082c337fb9e Project Serde unit declarations and operation membership into assignments.
 pub fn validate_unit_assignments(
     block: &Value,
     plans: &BTreeMap<String, Plan>,
@@ -773,6 +925,7 @@ pub struct Receipt {
 
 #[cfg(not(verus_keep_ghost))]
 impl Receipt {
+    // verus-boundary 16428cd8ad3ee4eac78b1f0c25de1f9e4557baabdff6b102ae7d10df8d01f5fe Remove the self-referential digest field from serialized receipt JSON for canonical hashing.
     fn identity(&self) -> Result<String, String> {
         let mut v = serde_json::to_value(self).map_err(|e| e.to_string())?;
         v.as_object_mut().unwrap().remove("digest");
@@ -781,12 +934,14 @@ impl Receipt {
 }
 /// Compare actual producer observations, never populate missing observations from a plan.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary e8de217ae1525bb14db696f96d49fd514389702d281e26c42c99f6e0d7d1d642 Validate the serialized plan identity before comparing a supplied native receipt.
 pub fn compare(plan: &Execution, op: &Operation, receipt: Option<&Receipt>) -> Result<(), String> {
     plan.validate()?;
     compare_validated(plan, op, receipt)
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 1ae2e06a314e9027654fce04690ee88f472860c92513549edb3441ed42d562aa Project a retained tool and native execution coordinates into the shared receipt reader.
 fn compare_validated(
     plan: &Execution,
     op: &Operation,
@@ -803,6 +958,7 @@ fn compare_validated(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 3497081237049635bf5397a33200826970f163c59867237b79933e108fa66195 Supply native hashes, paths, decoded streams and compiler evidence to invocation_matches and receipt_checks.
 fn compare_operation_receipt(
     plan_identity: &String,
     root: &Path,
@@ -820,44 +976,62 @@ fn compare_operation_receipt(
     let r = receipt.ok_or_else(|| problem("E_ROUTE_MISSING", "missing execution receipt"))?;
     let tool = tool.ok_or_else(|| problem("E_TOOL_BINDING", "missing tool"))?;
     let p = &r.process;
-    let mut argv = vec![tool.path.to_str().ok_or("tool path")?.into()];
-    argv.extend(op.method.argv.clone());
-    if p.argv != argv {
+    if !verified_admission::invocation_matches(
+        &p.argv,
+        tool.path.to_str().ok_or("tool path")?,
+        &op.method.argv,
+    ) {
         return Err(problem("E_RECEIPT_MISMATCH", "invocation arguments differ"));
     }
-    if !verified_admission::receipt_target_matches(
-        &r.plan,
-        plan_identity,
-        &r.operation,
-        &op.method.operation,
-    ) || !verified_admission::receipt_seal_matches(
-        &r.method,
-        digest(&op.method),
-        &r.digest,
-        || r.identity(),
-    )? || !verified_admission::receipt_tool_matches(
-        p.cwd == root && p.executable == tool.path,
-        &p.sha256,
-        &tool.sha256,
-    ) || !verified_admission::receipt_input_matches(
-        &p.environment == environment,
-        &p.environment_digest,
-        || digest(environment),
-        &p.stdin_sha256,
-        || crate::sha256(&[]),
-    )? || !verified_admission::output_sizes_fit(
-        p.stdout_bytes.len(),
-        p.stderr_bytes.len(),
-        op.output_limit_bytes,
-    ) || !verified_admission::stream_matches(
-        &p.stdout_sha256,
-        &crate::sha256(&p.stdout_bytes),
-        p.stdout == String::from_utf8_lossy(&p.stdout_bytes),
-    ) || !verified_admission::stream_matches(
-        &p.stderr_sha256,
-        &crate::sha256(&p.stderr_bytes),
-        p.stderr == String::from_utf8_lossy(&p.stderr_bytes),
-    ) {
+    if !verified_admission::receipt_checks(
+        verified_admission::receipt_target_matches(
+            &r.plan,
+            plan_identity,
+            &r.operation,
+            &op.method.operation,
+        ),
+        || {
+            verified_admission::receipt_seal_matches(
+                &r.method,
+                digest(&op.method),
+                &r.digest,
+                || r.identity(),
+            )
+        },
+        verified_admission::receipt_tool_matches(
+            p.cwd == root && p.executable == tool.path,
+            &p.sha256,
+            &tool.sha256,
+        ),
+        || {
+            verified_admission::receipt_input_matches(
+                &p.environment == environment,
+                &p.environment_digest,
+                || digest(environment),
+                &p.stdin_sha256,
+                || crate::sha256(&[]),
+            )
+        },
+        verified_admission::output_sizes_fit(
+            p.stdout_bytes.len(),
+            p.stderr_bytes.len(),
+            op.output_limit_bytes,
+        ),
+        || {
+            verified_admission::stream_matches(
+                &p.stdout_sha256,
+                &crate::sha256(&p.stdout_bytes),
+                p.stdout == String::from_utf8_lossy(&p.stdout_bytes),
+            )
+        },
+        || {
+            verified_admission::stream_matches(
+                &p.stderr_sha256,
+                &crate::sha256(&p.stderr_bytes),
+                p.stderr == String::from_utf8_lossy(&p.stderr_bytes),
+            )
+        },
+    )? {
         return Err(problem(
             "E_RECEIPT_MISMATCH",
             "plan/method/tool/cwd/input/environment/output",
@@ -875,6 +1049,7 @@ fn compare_operation_receipt(
         "dependency":r.compiler_dependency,"limit":op.output_limit_bytes,"artifact":r.compiler_artifact})).map(|_| ())
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 22e9194be06a40c2013197b99a4e7dc024961a96c8fd4978eb60e1d3b3ce7257 Project the registration iterator into a map of unique_action results.
 fn unique_actions(
     bindings: impl IntoIterator<Item = (String, Vec<String>)>,
 ) -> BTreeMap<String, String> {
@@ -886,6 +1061,7 @@ fn unique_actions(
         .collect()
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary be5d63310cabe84f85ad7f7d3326598b6d886522d083a78f33e54005181158c6 Decode the judge envelope and serialize verdict, retained observations and findings.
 pub fn judge(input: impl std::io::Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -895,19 +1071,15 @@ pub fn judge(input: impl std::io::Read) -> Result<Value, String> {
     let envelope: Envelope = serde_json::from_reader(input).map_err(|e| e.to_string())?;
     let mut git = Value::Null;
     let mut outputs = BTreeMap::new();
-    let (status, findings) = match evaluate(&envelope.request, &mut git, &mut outputs) {
-        Ok(result) => {
-            outputs = result;
-            ("pass", vec![])
-        }
-        Err(message) => (
-            "fail",
-            vec![
-                json!({"code":message.split(':').next().unwrap_or("E_ROUTES"),
-            "level":"error","message":message,"delta_refs":["/request"],"causes":[]}),
-            ],
-        ),
-    };
+    let result = evaluate(&envelope.request, &mut git, &mut outputs);
+    let (status, mut outputs, failure) = verdict(result, outputs);
+    let findings: Vec<_> = failure
+        .into_iter()
+        .map(|message| {
+            json!({"code":message.split(':').next().unwrap_or("E_ROUTES"),
+            "level":"error","message":message,"delta_refs":["/request"],"causes":[]})
+        })
+        .collect();
     if !git.is_null() {
         outputs.insert("git_facts".into(), git);
     }
@@ -926,6 +1098,7 @@ pub mod selection;
 pub mod source_plan;
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary bd7788cc9852e8199c5842bb87bc3319df80cf7d4107f26ad4f110260501c5ce Decode artifact path strings from the host JSON configuration.
 fn artifact_directories(config: &Value) -> Result<Vec<&str>, String> {
     config["artifacts"]
         .as_array()
@@ -940,6 +1113,7 @@ fn artifact_directories(config: &Value) -> Result<Vec<&str>, String> {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 2c4eb76067955fbabda5ca4ed9de0d3d458d365fab6e10b037c68a26c91271ff Bind Registration, FILEMAP, source coverage and tool observations to admission, global_selection and prepare_for_scope.
 fn evaluate(
     req: &Request,
     git: &mut Value,
@@ -951,9 +1125,7 @@ fn evaluate(
     let view = views.registration_view;
     canonical(req, &r.config)?;
     let methods = views.methods?;
-    if methods.contains_key("validate.delta") {
-        return Err("E_ROUTE_AMBIGUOUS: validate.delta".into());
-    }
+    verified_admission::admit_methods(&methods)?;
     let env = serde_json::from_value(req.observations["environment"]["effective"].clone())
         .map_err(|e| e.to_string())?;
     let impact = impact::decode(
@@ -963,18 +1135,21 @@ fn evaluate(
         |command, input| commands::run(&req.candidate.root, command, input),
     )?;
     admit_impact(&impact.schema, impact.delta == req.delta)?;
-    let selected = if impact.retired_tests.is_empty() {
-        impact.tests.into_iter().collect()
-    } else {
-        selection::choose(
-            &req.judge_id,
-            json!({"mode":"view","view":view,"config":req.config_path}),
-            None,
-            impact.tests,
-            impact.retired_tests,
-            |op, input| registration::query(&req.candidate.root, op, input),
-        )?
-    };
+    let selected = global_selection(
+        impact.tests,
+        impact.retired_tests,
+        |tests| tests.into_iter().collect(),
+        |tests, retired| {
+            selection::choose(
+                &req.judge_id,
+                json!({"mode":"view","view":view,"config":req.config_path}),
+                None,
+                tests,
+                retired,
+                |op, input| registration::query(&req.candidate.root, op, input),
+            )
+        },
+    )?;
     let inputs = registration::effective_inputs(req, &view, &selected)?;
     let reused = views.reused?;
     let global_plans = views.plans?;
@@ -1019,32 +1194,37 @@ fn evaluate(
     let global_selected = selected.clone();
     let selected = unit_selection(req, &selected, &global_plans)?;
     let scheduling = views.scheduling?;
-    let plan = if matches!(req.scope, Some(Scope::Collect { .. })) {
-        prepare_collection(
-            &req.candidate.root,
-            binding(req, &inputs),
-            &selected,
-            &global_plans,
-            &methods,
-            &actions,
-            env,
-        )?
-        .with_scheduling(scheduling.clone())?
-    } else {
-        prepare_scheduled(
-            &req.candidate.root,
-            binding(req, &inputs),
-            &selected,
-            &global_plans,
-            &methods,
-            &actions,
-            &r.config["tools"],
-            env,
-            &reused,
-            scheduling,
-            failure_outputs,
-        )?
-    };
+    let plan = prepare_for_scope(
+        protocol::route_scope(&req.scope).1,
+        (env, scheduling),
+        |(env, scheduling)| {
+            prepare_collection(
+                &req.candidate.root,
+                binding(req, &inputs),
+                &selected,
+                &global_plans,
+                &methods,
+                &actions,
+                env,
+            )?
+            .with_scheduling(scheduling)
+        },
+        |(env, scheduling)| {
+            prepare_scheduled(
+                &req.candidate.root,
+                binding(req, &inputs),
+                &selected,
+                &global_plans,
+                &methods,
+                &actions,
+                &r.config["tools"],
+                env,
+                &reused,
+                scheduling,
+                failure_outputs,
+            )
+        },
+    )?;
     for tool in plan.tools.values() {
         if !tool_origin_matches(
             &req.candidate.root,
