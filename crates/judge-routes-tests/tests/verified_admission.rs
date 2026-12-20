@@ -949,9 +949,19 @@ fn declared_system_commands_do_not_need_a_machine_digest() {
     assert!(!admits("bash", "/bin/bash", "new", &retained));
     let installed = json!([{"location":".chrono-harness/bin/tool","presence":"present"}]);
     for digest in ["original", "new"] {
-        assert!(admits(".chrono-harness/bin/tool", "/repo/.chrono-harness/bin/tool", digest, &installed));
+        assert!(admits(
+            ".chrono-harness/bin/tool",
+            "/repo/.chrono-harness/bin/tool",
+            digest,
+            &installed
+        ));
     }
-    assert!(!admits("bash", "/repo/.chrono-harness/bin/tool", "new", &installed));
+    assert!(!admits(
+        "bash",
+        "/repo/.chrono-harness/bin/tool",
+        "new",
+        &installed
+    ));
     assert!(admits("bin/check", "/repo/bin/check", "a", &retained));
     assert!(!admits("bash", "/repo/bash", "a", &retained));
     assert!(!admits("bin/check", "/elsewhere/check", "a", &retained));
