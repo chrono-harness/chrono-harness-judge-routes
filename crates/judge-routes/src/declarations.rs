@@ -223,10 +223,13 @@ pub struct Dispatch {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 9322504c2a8d0f3e4f395f6f0ddf2faf1c452650fac62ed8fa35191052995e06 Borrow UTF-8 resource names and insert their original slices via valid_resource and insert_once.
 fn named<'a>(names: &'a [String]) -> Option<BTreeSet<&'a str>> {
     let mut result = BTreeSet::new();
     for name in names {
-        if name.is_empty() || name.contains('\0') || !result.insert(name.as_str()) {
+        if !crate::verified_admission::valid_resource(name.as_bytes())
+            || !crate::verified_admission::insert_once(&mut result, name.as_str())
+        {
             return None;
         }
     }
@@ -235,13 +238,15 @@ fn named<'a>(names: &'a [String]) -> Option<BTreeSet<&'a str>> {
 
 #[cfg(not(verus_keep_ghost))]
 impl Scheduling {
+    // verus-boundary 2fac248ffa882b7f8b58ce192db5ee806040a1a1f0fb4ea37245dd7fe67e48ce Supply native Path equality, NonZeroUsize and per-operation diagnostics to resource and priority checks.
     pub(super) fn indices(
         &self,
         operations: &[super::Operation],
     ) -> Result<(NonZeroUsize, BTreeMap<&str, usize>), String> {
         let capacity_error =
             "E_SCHEDULING: positive max_running and unique resource names required";
-        let cap = NonZeroUsize::new(self.max_running).ok_or(capacity_error)?;
+        let cap =
+            NonZeroUsize::new(dispatch_capacity(Some(self.max_running))?).ok_or(capacity_error)?;
         let resources = named(&self.resources).ok_or(capacity_error)?;
         let mut ranks = BTreeMap::new();
         for (rank, name) in self.priority.iter().enumerate() {
@@ -260,7 +265,7 @@ impl Scheduling {
         for (op, claim) in &self.claims {
             let error = || format!("E_SCHEDULING: invalid claims for {op}");
             let requested = named(&claim.resources).ok_or_else(error)?;
-            if op.is_empty() || !requested.is_subset(&resources) {
+            if !crate::verified_admission::claim_resources(op, &requested, &resources) {
                 return Err(error());
             }
             let mut paths = BTreeSet::new();
@@ -274,12 +279,11 @@ impl Scheduling {
         }
 
         for op in operations {
-            if !self.claims.contains_key(&op.method.operation) {
-                return Err(format!(
-                    "E_SCHEDULING: missing claims for {}",
-                    op.method.operation
-                ));
-            }
+            crate::verified_admission::required_declaration(
+                self.claims.get(&op.method.operation),
+                (),
+            )
+            .map_err(|()| format!("E_SCHEDULING: missing claims for {}", op.method.operation))?;
         }
         Ok((cap, ranks))
     }
@@ -287,11 +291,12 @@ impl Scheduling {
 
 #[cfg(not(verus_keep_ghost))]
 impl Dispatch {
+    // verus-boundary ddb39552d78b422c3c21a98580f095ccdea1feb149f5bd5e94d7130cf31a972d Construct NonZeroUsize dispatch output and apply the standard stable sort with priority_key.
     pub(super) fn for_plan(plan: &super::Execution) -> Result<Self, String> {
         let mut order: Vec<_> = (0..plan.operations.len()).collect();
         let Some(policy) = &plan.scheduling else {
             return Ok(Self {
-                max_running: NonZeroUsize::MIN,
+                max_running: NonZeroUsize::new(dispatch_capacity(None)?).expect("positive default"),
                 order,
             });
         };
@@ -309,14 +314,9 @@ impl Dispatch {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 4c0436bdfa8dc366bd5b35e2f1ece347e9fca028876ed74292af258049da07fd Format the original UTF-8 input when valid_relative_path rejects its bytes.
 pub(super) fn relative_path(value: &str) -> Result<(), String> {
-    if value.is_empty()
-        || value.starts_with('/')
-        || value == "."
-        || value.starts_with("./")
-        || value.contains(['\0', '\n', '\r', '\\'])
-        || value.split('/').any(|part| part == "..")
-    {
+    if !valid_relative_path(value.as_bytes()) {
         return Err(format!("invalid relative path: {value:?}"));
     }
     Ok(())
@@ -328,6 +328,7 @@ pub(super) fn relative_path(value: &str) -> Result<(), String> {
 pub(crate) mod timeout_wire {
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
 
+    // verus-boundary c2abc40338addf353b4b0faaa44be16ae763d78f3879375b1ec3712fa0e10ee9 Emit the Serde number or string chosen by decimal_timeout.
     pub fn serialize<S: Serializer>(seconds: &u64, s: S) -> Result<S::Ok, S::Error> {
         if !super::decimal_timeout(*seconds) {
             s.serialize_u64(*seconds)
@@ -336,6 +337,7 @@ pub(crate) mod timeout_wire {
         }
     }
 
+    // verus-boundary 637aff0d78462a4d1b2db9089a4eac7f87c4a8f7261a77fa6e0ccdde2d262dd6 Encode the exact_observation_timeout projection through Serde.
     pub fn observation<S: Serializer>(
         process: &crate::ProcessResult,
         s: S,
@@ -355,11 +357,13 @@ pub(crate) mod timeout_wire {
         #[derive(Deserialize)]
         struct Wrapped(#[serde(deserialize_with = "super::deserialize")] u64);
 
+        // verus-boundary 9187af3605138b352b009dcbf6eed2265705d1085de72fb31dfe709e15e5169c Decode the optional Serde wrapper with the common timeout decoder.
         pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
             Ok(Option::<Wrapped>::deserialize(d)?.map(|wrapped| wrapped.0))
         }
     }
 
+    // verus-boundary be429afb674693722ebc8fd8254ae9711ba71a6b6cbcce2289bfe62364f02778 Parse JSON and supply decimal round-trip text equality to exact_decimal.
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
         #[derive(Deserialize)]
         #[serde(untagged)]
@@ -372,7 +376,7 @@ pub(crate) mod timeout_wire {
             Timeout::Decimal(text) => text
                 .parse::<u64>()
                 .ok()
-                .filter(|n| super::decimal_timeout(*n) && n.to_string() == text)
+                .filter(|n| super::exact_decimal(*n, n.to_string() == text))
                 .ok_or_else(|| D::Error::custom("invalid exact timeout")),
         }
     }
@@ -384,6 +388,65 @@ use vstd::prelude::verus;
 use vstd::prelude::*;
 
 verus! {
+/// Reject parent components, including a final ".." without a trailing slash.
+/// Internal "." and repeated separators remain valid as in the wire protocol.
+pub open spec fn allowed_at(path: Seq<u8>, i: int) -> bool {
+    &&& path[i] != 0 && path[i] != 10 && path[i] != 13 && path[i] != 92
+    &&& !(path[i] == 46 && (i == 0 || path[i - 1] == 47)
+        && i + 1 < path.len() && path[i + 1] == 46
+        && (i + 2 == path.len() || path[i + 2] == 47))
+}
+
+pub fn valid_relative_path(path: &[u8]) -> (ok: bool)
+    ensures ok == (path@.len() > 0 && path@[0] != 47
+        && !(path@[0] == 46 && (path@.len() == 1 || path@[1] == 47))
+        && forall|i: int| 0 <= i < path@.len() ==> allowed_at(path@, i)),
+{
+    if path.is_empty() || path[0] == b'/'
+        || (path[0] == b'.' && (path.len() == 1 || path[1] == b'/')) {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < path.len()
+        invariant
+            i <= path.len(), path.len() > 0, path@[0] != 47,
+            !(path@[0] == 46 && (path.len() == 1 || path@[1] == 47)),
+            forall|j: int| 0 <= j < i ==> allowed_at(path@, j),
+        decreases path.len() - i,
+    {
+        let c = path[i];
+        if c == 0 || c == b'\n' || c == b'\r' || c == b'\\'
+            || (c == b'.' && (i == 0 || path[i - 1] == b'/')
+                && i + 1 < path.len() && path[i + 1] == b'.'
+                && (i + 2 == path.len() || path[i + 2] == b'/')) {
+            assert(!allowed_at(path@, i as int));
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn dispatch_capacity(limit: Option<usize>) -> (value: Result<usize, &'static str>)
+    ensures match limit {
+        None => value == Ok::<usize, &'static str>(1usize),
+        Some(n) => if n > 0 { value == Ok::<usize, &'static str>(n) }
+            else { value matches Err(e) && e@ == "E_SCHEDULING: positive max_running and unique resource names required"@ },
+    },
+{
+    match limit {
+        None => Ok(1),
+        Some(0) => Err("E_SCHEDULING: positive max_running and unique resource names required"),
+        Some(n) => Ok(n),
+    }
+}
+
+pub fn exact_decimal(seconds: u64, canonical: bool) -> (ok: bool)
+    ensures ok == (seconds >= 9007199254740992u64 && canonical),
+{
+    decimal_timeout(seconds) && canonical
+}
+
 /// Only JSON's interoperable integer range can use a number token on the v2 wire.
 pub fn decimal_timeout(seconds: u64) -> (use_text: bool)
     ensures use_text == (seconds as int >= 9007199254740992),

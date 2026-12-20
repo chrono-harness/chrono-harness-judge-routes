@@ -5,7 +5,67 @@ use verus_builtin_macros::verus;
 use vstd::prelude::*;
 use vstd::string::StringExecFns;
 
+#[cfg(verus_keep_ghost)]
+use super::source_plan::valid_object_id;
+#[cfg(not(verus_keep_ghost))]
+use crate::source_plan::valid_object_id;
+
 verus! {
+pub fn valid_owner(bytes: &[u8]) -> (ok: bool)
+    ensures ok == (bytes.len() > 0 && forall|i: int| 0 <= i < bytes.len() ==>
+        (97 <= bytes@[i] <= 122 || 48 <= bytes@[i] <= 57 || bytes@[i] == 45)),
+{
+    let mut i = 0usize;
+    while i < bytes.len()
+        invariant i <= bytes.len(), forall|j: int| 0 <= j < i ==>
+            (97 <= bytes@[j] <= 122 || 48 <= bytes@[j] <= 57 || bytes@[j] == 45),
+        decreases bytes.len() - i,
+    {
+        let c = bytes[i];
+        if !(b'a' <= c && c <= b'z' || b'0' <= c && c <= b'9' || c == b'-') {
+            assert(bytes@[i as int] == c);
+            return false;
+        }
+        i += 1;
+    }
+    i > 0
+}
+
+pub fn check_candidate(commit: &[u8], same_binding: bool) -> (result: Result<(), &'static str>)
+    ensures result.is_ok() == (same_binding && (commit.len() == 40 || commit.len() == 64)
+        && forall|i: int| 0 <= i < commit.len() ==> super::source_plan::lower_hex(commit@[i])),
+        result matches Err(e) ==> e@ == "E_PLAN_BINDING: candidate"@,
+{
+    if !valid_object_id(commit, true) || !same_binding { Err("E_PLAN_BINDING: candidate") }
+    else { Ok(()) }
+}
+
+pub fn native_entry(command: &str, program: &str, run_present: bool) -> (ok: bool)
+    ensures ok == (command@ == "check"@ && program@ == "chrono-harness"@ && run_present),
+{
+    str::eq(command, "check") && str::eq(program, "chrono-harness") && run_present
+}
+
+pub fn native_stage(has_contract: bool) -> (stage: &'static str)
+    ensures stage@ == if has_contract { "verify"@ } else { "check"@ },
+{
+    if has_contract { "verify" } else { "check" }
+}
+
+pub fn stage_allowed(blank: bool, reserved: bool, repeated: bool) -> (ok: bool)
+    ensures ok == (!blank && !reserved && !repeated),
+{
+    !blank && !reserved && !repeated
+}
+
+pub fn scoped_identity(same_binding: bool) -> (result: Result<(), &'static str>)
+    ensures result.is_ok() == same_binding,
+        result matches Err(e) ==> e@ == "E_PLAN_BINDING: scoped plan differs from the original request and report"@,
+{
+    if same_binding { Ok(()) }
+    else { Err("E_PLAN_BINDING: scoped plan differs from the original request and report") }
+}
+
 /// Only the planner can supply the derived operation directory. Preserve the original run.
 pub(crate) fn scoped_run<T>(supplied: bool, run: Option<&T>) -> (result: Result<&T, &'static str>)
     ensures
@@ -49,6 +109,7 @@ use std::{
 
 /// Compare the supplied original receipts against a single validated plan, in plan order.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 46b40cde2d5a087cedc0d483510d677b16421d3562b25d309f1d88a7b5793b7f Deserialize original receipts in plan order and encode per-operation comparison errors.
 pub fn check_plan_receipts(input: impl std::io::Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -72,6 +133,7 @@ pub fn check_plan_receipts(input: impl std::io::Read) -> Result<Value, String> {
 
 /// Check the receipt for one operation taken from the caller's already admitted plan.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 0965f31939b3e250f03bc949f8d09878072a969ae512e372293af7b74fab483d Map the JSON request to the shared receipt comparison and serialize the outcome.
 pub fn check_operation_receipt(input: impl Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -107,6 +169,7 @@ struct Context {
 
 /// Compute the request binding and expand only the original declaration templates.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 6df54b8ce7552fd34ef5bc8e954087fa4ffd9cf7dfdd565732b705b1ee67f344 Deserialize request templates and emit the JSON binding and expanded arguments.
 pub fn plan_context(input: impl Read) -> Result<Value, String> {
     let query: Context = serde_json::from_reader(input).map_err(|e| e.to_string())?;
     let binding = crate::binding(&query.request, &query.effective_inputs);
@@ -139,6 +202,7 @@ struct Declarations {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 8a34daeff26191ed85c42dd63538458c04068c0421a2f5597012f503f1a422bd Transport Filemap and project JSON to Registration and decode declarations.
 fn declarations(
     filemap: Value,
     projects: Value,
@@ -153,6 +217,7 @@ fn declarations(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary d3ffa9ff9bb498781988d63d64ec5f554dc908d9e5577d0016dc02c66bfc1405 Resolve the current directory for the installed Registration executable.
 fn installed(operation: &str, input: &Value) -> Result<Vec<u8>, String> {
     let root = std::env::current_dir().map_err(|e| e.to_string())?;
     crate::registration::query(&root, operation, input)
@@ -160,11 +225,13 @@ fn installed(operation: &str, input: &Value) -> Result<Vec<u8>, String> {
 
 /// Reconstruct the global declaration plan at its original coordinates.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 068e51d3de228b7ffdc43a64906ff86bfd81dbdd766b9744a85dd370fc295d73 Bind the installed Registration query to the collection input stream.
 pub fn collection_plan(input: impl Read) -> Result<Value, String> {
     collection_plan_with(input, installed)
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary d97943e2e6f0d774c9fc2fdac2d84cf5c8403429be672aa10d79be0331f282d0 Decode the collection request and encode the reconstructed global plan.
 pub fn collection_plan_with(
     input: impl Read,
     read: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
@@ -185,6 +252,7 @@ pub fn collection_plan_with(
 
 /// Registration readiness already holds the interpreted plans and unit declarations.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 95fdd3b06be11e41a04960db739dac48b90ae8352b63b59ece30ac1cc5f5aad1 Project the assignment JSON into the shared unit checks.
 pub fn check_unit_assignments(input: impl Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -199,11 +267,13 @@ pub fn check_unit_assignments(input: impl Read) -> Result<Value, String> {
 
 /// Plan the full CI obligations from the interpreted endpoint, without running tools.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 8d6ade96b6804e0143d98c5e1606f27894724f33ee0173fc048a0cc341bebe58 Bind the installed declaration provider to the full-plan reader.
 pub fn full_operations(input: impl Read) -> Result<Value, String> {
     full_operations_with(input, installed)
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 0e2ae8c530dedfb355ce52119604161d8066595c9db856a2308e44ed300409ca Decode the optional unit block and project required units and ordered operations to JSON.
 pub fn full_operations_with(
     input: impl Read,
     read: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
@@ -243,11 +313,13 @@ pub fn full_operations_with(
 
 /// Rebuild the global operation graph and a unit's expanded operations at its original coordinates.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 94fd469ce3a109451b9659c5a91c64d0a549885f86a6bccc876fc08a37eb0599 Supply the installed Registration process to the unit reader.
 pub fn unit_declarations(input: impl Read) -> Result<Value, String> {
     unit_declarations_with(input, installed)
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 29c17c6af7c95fa14ee87c499f630bf681ba7a4b15eb251e83c94cecfa7c5b69 Decode global and unit sets for predecessors_ready and serialize expanded plan coordinates.
 pub fn unit_declarations_with(
     input: impl Read,
     read: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
@@ -286,11 +358,13 @@ pub fn unit_declarations_with(
 
 /// Check a retained tool against its original declaration without observing a live tool.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 4885d3706ca3cf2365addb4a93cfc9615461bc9af8365b4a6c29f16dad358222 Connect the retained-tool JSON reader to the installed version query.
 pub fn retained_tool(input: impl Read) -> Result<Value, String> {
     retained_tool_with(input, crate::commands::query)
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary de3f8285e648cb0f7d3443fa24557eb4a84504ec9b8272e72a98272bec21b201 Deserialize version declarations and provide the external feature query for retained tools.
 pub fn retained_tool_with(
     input: impl Read,
     query: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
@@ -309,6 +383,7 @@ pub fn retained_tool_with(
         #[serde(default)]
         consumers: Vec<String>,
     }
+    // verus-boundary 06e1fa9debddbac3191340f1a79843507212db029d61ecbb88939a74fee63a0b Serde hook distinguishes missing requirements from a malformed array.
     fn requirements<'de, D: serde::Deserializer<'de>>(
         d: D,
     ) -> Result<Option<Vec<Value>>, D::Error> {
@@ -337,6 +412,7 @@ pub fn retained_tool_with(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 166ca1371ddba695a60a3972a5ae82f8064d025a68dbfc5067007fddbb47ba24 Decode the retained plan and serialize its validated identity.
 pub fn check_plan(input: impl Read) -> Result<Value, String> {
     let plan: Execution = serde_json::from_reader(input).map_err(|e| e.to_string())?;
     plan.validate()?;
@@ -345,6 +421,7 @@ pub fn check_plan(input: impl Read) -> Result<Value, String> {
 
 /// Project a retained plan without running tools or equating existing tools with future outputs.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 4d3ff3731a1f2c643156f1e29a8a061e22e899468d8124ed2308329e49c1d535 Project native path and JSON fields for owner, candidate, stage, tool and graph checks into concept JSON.
 pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -367,22 +444,12 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
     let owner = q
         .repository
         .strip_prefix("chrono-harness/chrono-harness-")
-        .filter(|s| {
-            !s.is_empty()
-                && s.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        })
+        .filter(|s| valid_owner(s.as_bytes()))
         .ok_or("E_PLAN_BINDING: repository")?;
-    let lower_hex = |s: &str| {
-        s.bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-    };
-    if !matches!(q.commit.len(), 40 | 64)
-        || !lower_hex(&q.commit)
-        || plan.binding["candidate"].as_str() != Some(q.commit.as_str())
-    {
-        return Err("E_PLAN_BINDING: candidate".into());
-    }
+    check_candidate(
+        q.commit.as_bytes(),
+        plan.binding["candidate"].as_str() == Some(q.commit.as_str()),
+    )?;
     let mut stages = BTreeMap::new();
     let declared = if let Some(explicit) = q.stages {
         explicit
@@ -390,36 +457,34 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
         // The native check binds both the run and each verification contract
         // inside the validated plan. Never infer stages from operation names.
         let argv = &plan.binding["entry"]["argv"];
-        if argv[1] != "check"
-            || !argv[0].as_str().is_some_and(|program| {
-                std::path::Path::new(program)
-                    .file_name()
-                    .is_some_and(|name| name == "chrono-harness")
-            })
-            || !plan.binding["run"]
+        let program = argv[0]
+            .as_str()
+            .and_then(|p| std::path::Path::new(p).file_name())
+            .and_then(|p| p.to_str())
+            .unwrap_or_default();
+        if !native_entry(
+            argv[1].as_str().unwrap_or_default(),
+            program,
+            plan.binding["run"]
                 .as_str()
-                .is_some_and(|run| !run.trim().is_empty())
-        {
+                .is_some_and(|run| !run.trim().is_empty()),
+        ) {
             return Err("E_PLAN_BINDING: missing stages or native check identity".into());
         }
         plan.operations
             .iter()
             .map(|op| Stage {
                 operation: op.method.operation.clone(),
-                stage: if op.method.output_contract.is_some() {
-                    "verify"
-                } else {
-                    "check"
-                }
-                .into(),
+                stage: native_stage(op.method.output_contract.is_some()).into(),
             })
             .collect()
     };
     for row in declared {
-        if row.stage.trim().is_empty()
-            || row.stage.contains(':')
-            || stages.insert(row.operation.clone(), row.stage).is_some()
-        {
+        if !stage_allowed(
+            row.stage.trim().is_empty(),
+            row.stage.contains(':'),
+            stages.insert(row.operation.clone(), row.stage).is_some(),
+        ) {
             return Err(format!(
                 "E_PLAN_BINDING: invalid or duplicate stage for {}",
                 row.operation
@@ -436,7 +501,9 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
         .iter()
         .map(|op| &op.method.operation)
         .collect();
-    if actual != selected || actual != stages.keys().collect() {
+    if !crate::verified_admission::same_operations(&actual, &selected)
+        || !crate::verified_admission::same_operations(&actual, &stages.keys().collect())
+    {
         return Err("E_PLAN_BINDING: selected operations, plan and stages differ".into());
     }
     let prefix = format!("{owner}@{}", q.commit);
@@ -459,8 +526,8 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
             .tools
             .get(key)
             .ok_or_else(|| format!("E_TOOL_BINDING: missing {key}"))?;
-        if observed.insert(key) {
-            if tool.sha256.len() != 64 || !lower_hex(&tool.sha256) {
+        if crate::verified_admission::insert_once(&mut observed, key) {
+            if !valid_object_id(tool.sha256.as_bytes(), false) {
                 return Err(format!("E_TOOL_BINDING: invalid digest {key}"));
             }
             let declarations: Vec<_> = q.declarations.iter().filter(|d| d["id"] == *key).collect();
@@ -515,6 +582,7 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
 
 /// Admit a plan and resolve the order in which its executor considers ready operations.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 7eea67f9efeb98b7ef317ef39d2e9d4cd11e9a0dc7d3151120692f2b1991d0c8 Deserialize a plan and serialize validated dispatch indices.
 pub fn dispatch_plan(input: impl Read) -> Result<Value, String> {
     let plan: Execution = serde_json::from_reader(input).map_err(|e| e.to_string())?;
     plan.validate_graph()?;
@@ -525,6 +593,7 @@ pub fn dispatch_plan(input: impl Read) -> Result<Value, String> {
 /// Expand the caller's scoped request fields using the same original-directory
 /// convention as the full planner.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary e9eaa7323ed2d2f7289a6acda60cd3284ee6a11047989d7b1b0d2e212173d50f Read the original JSON fields for scoped_run and insert the derived directory.
 fn scoped_binding(mut binding: Value, report_path: &str) -> Result<Value, String> {
     crate::declarations::relative_path(report_path)?;
     let fields = binding
@@ -541,6 +610,7 @@ fn scoped_binding(mut binding: Value, report_path: &str) -> Result<Value, String
 
 /// Replay the original report selection without acquiring tools or running operations.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 65720d368a015dca0c412511e1507da5e86e167361dccb78a6b5d0352299409d Supply JSON binding equality to scoped_identity and serialize the resulting plan ID.
 pub fn check_scoped_plan(input: impl Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -551,11 +621,7 @@ pub fn check_scoped_plan(input: impl Read) -> Result<Value, String> {
     }
     let q: Query = serde_json::from_reader(input).map_err(|e| e.to_string())?;
     q.plan.validate()?;
-    if q.plan.binding != scoped_binding(q.binding, &q.report_path)? {
-        return Err(
-            "E_PLAN_BINDING: scoped plan differs from the original request and report".into(),
-        );
-    }
+    scoped_identity(q.plan.binding == scoped_binding(q.binding, &q.report_path)?)?;
     Ok(json!({"plan":q.plan.identity}))
 }
 
@@ -572,6 +638,7 @@ struct ScopedGraph {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 3e9281fa49f78b53ee55d5fdc97f599f436774c554e216b484cdb12a615cc6d7 Deserialize a scoped graph and optional expansion binding and encode ordered operations.
 pub fn scoped_operations(input: impl Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -596,6 +663,7 @@ pub fn scoped_operations(input: impl Read) -> Result<Value, String> {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 580e7e0b036cd26c25698af9fd5f4297f1607795868d6c844a84f5ae38535d2b Bind the native root and decoded report request to plan preparation and serialize the result.
 pub fn prepare_scoped_plan(root: &std::path::Path, input: impl Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]

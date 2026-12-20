@@ -1,8 +1,11 @@
 //! Route selection consumes the registration decision for the same pair of endpoints.
 #[cfg(verus_keep_ghost)]
-use super::{predecessors_ready, protocol::request_matches};
+use super::{apply_retirement, predecessors_ready, protocol::request_matches};
 #[cfg(not(verus_keep_ghost))]
-use crate::{protocol::request_matches, verified_admission::predecessors_ready};
+use crate::{
+    protocol::request_matches,
+    verified_admission::{apply_retirement, predecessors_ready},
+};
 use std::collections::BTreeSet;
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;
@@ -12,6 +15,72 @@ use vstd::prelude::*;
 use vstd::view::DeepView;
 
 verus! {
+pub enum Removal<'a> { Missing(&'a String), Failed(String) }
+
+#[verifier::prophetic]
+pub open spec fn covered<F: Fn(&String) -> Result<Option<String>, String>>(
+    resolve: F, selected: Set<Seq<char>>, retired: Seq<String>, n: int, deferred: bool,
+) -> bool {
+    forall|i: int| 0 <= i < n ==> (
+        (deferred && resolve.ensures((&(#[trigger] retired[i]),), Ok(None)))
+        || exists|replacement: String| resolve.ensures((&retired[i],), Ok(Some(replacement)))
+            && selected.contains(replacement@))
+}
+
+/// Process the original retirement sequence in order. Preserve every selected
+/// requirement and stop at the first unresolved replacement or lookup error.
+pub fn merge<'a, F>(mut selected: BTreeSet<String>, retired: &'a [String], deferred: bool, resolve: F)
+    -> (out: Result<BTreeSet<String>, Removal<'a>>)
+where F: Fn(&String) -> Result<Option<String>, String>,
+    requires vstd::laws_cmp::obeys_cmp::<String>(), vstd::laws_cmp::obeys_cmp_deep_eq::<String>(),
+        vstd::std_specs::btree::btree_set_inv(&selected),
+        forall|test: &String| resolve.requires((test,)),
+    ensures match out {
+        Ok(names) => selected.deep_view().subset_of(names.deep_view())
+            && covered(resolve, names.deep_view(), retired@, retired.len() as int, deferred),
+        Err(Removal::Missing(test)) => !deferred && retired@.contains(*test)
+            && resolve.ensures((test,), Ok(None)),
+        Err(Removal::Failed(error)) => exists|i: int| 0 <= i < retired.len()
+            && resolve.ensures((&retired@[i],), Err(error)),
+    },
+{
+    let ghost initial = selected.deep_view();
+    let mut i = 0usize;
+    while i < retired.len()
+        invariant i <= retired.len(), initial.subset_of(selected.deep_view()),
+            vstd::laws_cmp::obeys_cmp::<String>(), vstd::laws_cmp::obeys_cmp_deep_eq::<String>(),
+            vstd::std_specs::btree::btree_set_inv(&selected),
+            forall|test: &String| resolve.requires((test,)),
+            covered(resolve, selected.deep_view(), retired@, i as int, deferred),
+        decreases retired.len() - i,
+    {
+        let test = &retired[i];
+        let decision = resolve(test);
+        let ghost before = selected.deep_view();
+        let ghost reply = decision;
+        match apply_retirement(&mut selected, decision, deferred) {
+            Err(error) => {
+                assert(resolve.ensures((&retired@[i as int],), Err(error)));
+                return Err(Removal::Failed(error));
+            },
+            Ok(false) => {
+                assert(retired@.contains(*test));
+                return Err(Removal::Missing(test));
+            },
+            Ok(true) => {},
+        }
+        assert(before.subset_of(selected.deep_view()));
+        proof {
+            if let Ok(Some(name)) = reply {
+                assert(resolve.ensures((test,), Ok(Some(name))));
+                assert(selected.deep_view().contains(name@));
+            }
+        }
+        i += 1;
+    }
+    Ok(selected)
+}
+
 /// A registration decision belongs to the same query only when its nullable
 /// request identity and its complete set of retired tests match.
 pub fn retirement_reply_matches<K: Ord + DeepView>(
@@ -47,23 +116,6 @@ use std::{
     path::Path,
 };
 
-/// The planner chooses the global obligations before applying a transport scope.
-#[cfg(not(verus_keep_ghost))]
-fn merge(
-    tests: Vec<String>,
-    retired: &[String],
-    deferred: bool,
-    mut resolve: impl FnMut(&str) -> Result<Option<String>, String>,
-) -> Result<BTreeSet<String>, String> {
-    let mut selected: BTreeSet<_> = tests.into_iter().collect();
-    for test in retired {
-        if !crate::verified_admission::apply_retirement(&mut selected, resolve(test), deferred)? {
-            return Err(format!("E_REQUIRED_TEST_REMOVED: {test}"));
-        }
-    }
-    Ok(selected)
-}
-
 #[cfg(not(verus_keep_ghost))]
 #[derive(Deserialize)]
 struct Documents {
@@ -93,6 +145,7 @@ struct Decisions {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 7ba0c574576f514bae661b825300f996ccf15be9862e63552c0e549487e21dd1 Decode Registration JSON and project the bound decisions into retirement_reply_matches and merge.
 pub(crate) fn choose(
     judge: &str,
     endpoints: Value,
@@ -118,12 +171,20 @@ pub(crate) fn choose(
     ) {
         return Err(mismatch.into());
     }
-    merge(tests, &retired, reply.downstream, |test| {
-        reply.retirements[test].clone()
+    merge(
+        tests.into_iter().collect(),
+        &retired,
+        reply.downstream,
+        |test| reply.retirements[test].clone(),
+    )
+    .map_err(|problem| match problem {
+        Removal::Missing(test) => format!("E_REQUIRED_TEST_REMOVED: {test}"),
+        Removal::Failed(error) => error,
     })
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary be15e502e6bc5eb20b5649646b44b4527c7f9248bfdd27ccc48cbb9cfdf5b58e Serialize and flush the validated selection to the supplied writer.
 fn write_selection(
     endpoints: Value,
     expected: Option<&String>,
@@ -138,6 +199,7 @@ fn write_selection(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary a2a9df98b20a6f6e886ba06d2dea2f2ffd2438624c6dfb9e56b4de94732c55c3 Deserialize the document request and encode both registries for Registration.
 pub fn select_from_registries_with(
     input: impl Read,
     output: impl Write,
@@ -155,6 +217,7 @@ pub fn select_from_registries_with(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary d3627694c6afcd848b803382de05d031cdc8a901cb3ab6da5c80681e68cf5f68 Decode collection input and supply native path equality to collection_request.
 pub fn select_collected_with(
     root: &Path,
     input: impl Read,
@@ -162,12 +225,7 @@ pub fn select_collected_with(
     run: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
 ) -> Result<(), String> {
     let q: Collection = serde_json::from_reader(input).map_err(|e| e.to_string())?;
-    if q.request.candidate.root != root
-        || !matches!(
-            q.request.scope,
-            Some(crate::protocol::Scope::Collect { .. })
-        )
-    {
+    if !crate::protocol::collection_request(&q.request.scope, q.request.candidate.root == root) {
         return Err("route collection requires this checkout and a collection scope".into());
     }
     write_selection(
@@ -181,6 +239,7 @@ pub fn select_collected_with(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary eb052f40ac763a6ae0c611736be8faae6c271e133a9db486d300de68cd667d80 Read the process working directory for the installed Registration query.
 pub fn select_from_registries(input: impl Read, output: impl Write) -> Result<(), String> {
     let root = std::env::current_dir().map_err(|e| e.to_string())?;
     select_from_registries_with(input, output, |operation, query| {
@@ -189,6 +248,7 @@ pub fn select_from_registries(input: impl Read, output: impl Write) -> Result<()
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 9a1aecdff9b657a992cfd7e9d29c237e9df6c157f22a4cbf64b7cf9694dff00a Bind the installed Registration process to the collection reader and writer.
 pub fn select_collected(root: &Path, input: impl Read, output: impl Write) -> Result<(), String> {
     select_collected_with(root, input, output, |operation, query| {
         crate::registration::query(root, operation, query)

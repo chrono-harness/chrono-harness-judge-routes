@@ -1166,10 +1166,6 @@
           {
             "path": "crates/judge-routes/src/verified_bounds.rs",
             "operation": "verify.route-bounds"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_bounds.rs",
-            "operation": "verify.route-bounds-tests"
           }
         ]
       }
@@ -1191,10 +1187,6 @@
           {
             "path": "crates/judge-routes/src/verified_bounds.rs",
             "operation": "verify.route-bounds"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_bounds.rs",
-            "operation": "verify.route-bounds-tests"
           }
         ]
       }
@@ -1216,10 +1208,6 @@
           {
             "path": "crates/judge-routes/src/verified_bounds.rs",
             "operation": "verify.route-bounds"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_bounds.rs",
-            "operation": "verify.route-bounds-tests"
           }
         ]
       }
@@ -1241,10 +1229,6 @@
           {
             "path": "crates/judge-routes/src/verified_bounds.rs",
             "operation": "verify.route-bounds"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_bounds.rs",
-            "operation": "verify.route-bounds-tests"
           }
         ]
       }
@@ -1266,10 +1250,6 @@
           {
             "path": "crates/judge-routes/src/verified_admission.rs",
             "operation": "verify.route-admission"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
-            "operation": "verify.route-admission-tests"
           }
         ]
       }
@@ -1323,10 +1303,6 @@
           {
             "path": "crates/judge-routes/src/verified_admission.rs",
             "operation": "verify.route-admission"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
-            "operation": "verify.route-admission-tests"
           }
         ]
       }
@@ -1348,10 +1324,6 @@
           {
             "path": "crates/judge-routes/src/verified_admission.rs",
             "operation": "verify.route-admission"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
-            "operation": "verify.route-admission-tests"
           }
         ]
       }
@@ -1373,10 +1345,6 @@
           {
             "path": "crates/judge-routes/src/verified_admission.rs",
             "operation": "verify.route-admission"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
-            "operation": "verify.route-admission-tests"
           }
         ]
       }
@@ -1398,10 +1366,6 @@
           {
             "path": "crates/judge-routes/src/verified_admission.rs",
             "operation": "verify.route-admission"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
-            "operation": "verify.route-admission-tests"
           }
         ]
       }
@@ -1423,10 +1387,6 @@
           {
             "path": "crates/judge-routes/src/verified_admission.rs",
             "operation": "verify.route-admission"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
-            "operation": "verify.route-admission-tests"
           }
         ]
       }
@@ -1448,10 +1408,6 @@
           {
             "path": "crates/judge-routes/src/verified_admission.rs",
             "operation": "verify.route-admission"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
-            "operation": "verify.route-admission-tests"
           }
         ]
       }
@@ -1473,10 +1429,6 @@
           {
             "path": "crates/judge-routes/src/verified_admission.rs",
             "operation": "verify.route-admission"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
-            "operation": "verify.route-admission-tests"
           }
         ]
       }
@@ -1498,10 +1450,6 @@
           {
             "path": "crates/judge-routes/src/verified_admission.rs",
             "operation": "verify.route-admission"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_admission.rs",
-            "operation": "verify.route-admission-tests"
           }
         ]
       }
@@ -1523,10 +1471,6 @@
           {
             "path": "crates/judge-routes/src/verified_bounds.rs",
             "operation": "verify.route-bounds"
-          },
-          {
-            "path": "crates/judge-routes-tests/tests/verified_bounds.rs",
-            "operation": "verify.route-bounds-tests"
           }
         ]
       }
@@ -1844,6 +1788,16 @@
     },
     {
       "kind": "runtime-input",
+      "from": "tool:chrono-judge-registration",
+      "to": "project:judge-routes-tests"
+    },
+    {
+      "kind": "runtime-input",
+      "from": "input:chrono-judge-registration",
+      "to": "project:judge-routes-tests"
+    },
+    {
+      "kind": "runtime-input",
       "from": "tool:verus",
       "to": "project:judge-routes-tests"
     },
@@ -1956,6 +1910,7 @@
   "execution_plans": {
     "test:judge-routes-tests": {
       "operations": [
+        "validate.judge-routes-contracts",
         "verify.route-admission",
         "verify.route-bounds",
         "verify.route-admission-tests",

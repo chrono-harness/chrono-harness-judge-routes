@@ -9,7 +9,9 @@ use vstd::prelude::*;
 pub mod timeout_bounds;
 #[cfg(not(verus_keep_ghost))]
 pub mod timeout_bounds {
-    pub use crate::declarations::{Bounds, Plan, decimal_timeout};
+    pub use crate::declarations::{
+        Bounds, Plan, decimal_timeout, dispatch_capacity, exact_decimal, valid_relative_path,
+    };
 }
 
 #[cfg(verus_keep_ghost)]
