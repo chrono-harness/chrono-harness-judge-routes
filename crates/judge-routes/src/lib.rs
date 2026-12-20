@@ -1001,7 +1001,8 @@ fn evaluate(
         artifacts: outputs,
     };
     let coverage = source_plan::coverage(
-        &req.candidate.root,
+        |op, value| registration::runner(&req.candidate.root, op, value),
+        None,
         Some(&previous),
         &candidate,
         &impact.reached,

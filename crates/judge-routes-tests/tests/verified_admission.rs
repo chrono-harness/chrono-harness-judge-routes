@@ -65,6 +65,63 @@ fn release_build_exercises_the_binary_before_upload() {
 use chrono_judge_routes as library;
 #[cfg(not(verus_keep_ghost))]
 use chrono_judge_routes::source_plan::{Reply, bind_coverage_reply};
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn first_registration_coordinates_require_observed_git_and_no_existing_registry() {
+    use chrono_judge_routes::source_plan::query_with;
+    use serde_json::{Value, json};
+
+    let head = "b".repeat(40);
+    let endpoint = json!({"commit":head,"filemap":{},"projects":{},"artifacts":[]});
+    let git = json!({"config":"config.json","git_facts":{"environment":{}}});
+    let adoption = json!({"base":"a".repeat(40),"profile":"ci/check.json"});
+    let mut request = json!({"previous":null,"candidate":endpoint,"affected":[],"methods":{},
+        "operations":[],"git":git});
+    for first in [false, true] {
+        if first {
+            request["adoption"] = adoption.clone();
+        }
+        let reply = query_with(request.to_string().as_bytes(), |op, input| {
+            assert_eq!(op, "source-coverage-v1");
+            assert_eq!(input.get("adoption"), first.then_some(&adoption));
+            assert!(input["previous"].is_null());
+            assert_eq!(input["git"]["mode"], "observed");
+            assert_eq!(input["git"]["observations"]["git_facts"], git["git_facts"]);
+            Ok(
+                json!({"previous":null,"candidate":head,"git_facts":null,"error":null})
+                    .to_string()
+                    .into_bytes(),
+            )
+        })
+        .unwrap();
+        assert!(reply["previous"].is_null());
+    }
+    for (key, bad) in [
+        ("previous", endpoint),
+        ("git", Value::Null),
+        ("git", json!({"config":"config.json","git_facts":null})),
+        ("adoption", json!({"base":"dev","profile":"ci/check.json"})),
+        (
+            "adoption",
+            json!({"base":"a".repeat(40),"profile":"../check.json"}),
+        ),
+        (
+            "adoption",
+            json!({"base":"a".repeat(40),"profile":"ci/check.json","extra":true}),
+        ),
+    ] {
+        let mut invalid = request.clone();
+        invalid[key] = bad;
+        assert!(
+            query_with(invalid.to_string().as_bytes(), |_, _| panic!(
+                "invalid request reached runner"
+            ))
+            .is_err()
+        );
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 use policy::library;
 #[cfg(verus_keep_ghost)]
