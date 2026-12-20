@@ -22,6 +22,50 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Keep exactly the operations bound to the requested tool, in plan order.
+/// The caller projects the borrowed wire fields without copying strings.
+pub fn consumers<'a, T, F>(operations: &'a [T], id: &str, fields: F) -> (out: Vec<&'a str>)
+where F: Fn(&'a T) -> (&'a str, &'a str),
+    requires forall|op: &'a T| fields.requires((op,)),
+    ensures exists|rows: Seq<(&str, &str)>| rows.len() == operations.len()
+        && (forall|j: int| 0 <= j < rows.len() ==> fields.ensures((&operations@[j],), #[trigger] rows[j]))
+        && out@ == rows.filter(|row: (&str, &str)| row.0@ == id@).map_values(|row: (&str, &str)| row.1),
+{
+    let mut out = Vec::<&str>::new();
+    let mut i = 0usize;
+    let ghost mut rows: Seq<(&str, &str)> = Seq::empty();
+    let ghost accepts = |row: (&str, &str)| row.0@ == id@;
+    let ghost name = |row: (&str, &str)| row.1;
+    while i < operations.len()
+        invariant i <= operations.len(), rows.len() == i,
+            accepts == (|row: (&str, &str)| row.0@ == id@),
+            name == (|row: (&str, &str)| row.1),
+            forall|op: &'a T| fields.requires((op,)),
+            forall|j: int| 0 <= j < i ==> fields.ensures((&operations@[j],), #[trigger] rows[j]),
+            out@ == rows.filter(accepts).map_values(name),
+        decreases operations.len() - i,
+    {
+        let pair = fields(&operations[i]);
+        if str::eq(pair.0, id) { out.push(pair.1); }
+        proof {
+            rows.lemma_filter_push(pair, accepts);
+            let kept = rows.filter(accepts);
+            assert(accepts(pair) == (pair.0@ == id@));
+            if accepts(pair) {
+                assert(rows.push(pair).filter(accepts) == kept.push(pair));
+                assert(kept.push(pair).map_values(name) =~= kept.map_values(name).push(pair.1));
+            } else {
+                assert(rows.push(pair).filter(accepts) == kept);
+            }
+            assert(out@ =~= rows.push(pair).filter(accepts).map_values(name));
+            rows = rows.push(pair);
+        }
+        i += 1;
+    }
+    assert(rows.len() == operations.len());
+    out
+}
+
 /// Preserve the original observations on rejection. Only a completed
 /// evaluation may substitute successful outputs and emit a passing status.
 pub fn verdict<T, E>(outcome: Result<T, E>, original: T) -> (reply: (&'static str, T, Option<E>))
@@ -496,7 +540,7 @@ pub fn prepare(
 }
 /// Registered full/scoped callers share one preparation owner and process engine.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary abcc69932de0241adc9ec16496148310f197ab259633f077f2d0e52f54f33485 Read tool JSON, resolve the filesystem root and supply live probe callbacks to retain_or_observe and tool validation.
+// verus-boundary 302f2a5fc3d416b95ac9a5ed0aa9c7b06ebb94e4bccdb21e664e279fa76fb00f Read tool JSON, resolve the root and supply probe and consumer fields to retain_or_observe and consumers.
 pub fn prepare_scheduled(
     root: &Path,
     binding: Value,
@@ -557,7 +601,16 @@ pub fn prepare_scheduled(
                 op.method.owner, op.method.operation
             )
         })?;
-        check_features(t, &tool, || consumers(&operations, id), commands::query)?;
+        check_features(
+            t,
+            &tool,
+            || {
+                consumers(&operations, id, |op| {
+                    (&op.method.tool, &op.method.operation)
+                })
+            },
+            commands::query,
+        )?;
         tools.insert(id.clone(), tool);
     }
     let mut plan = Execution {
@@ -648,16 +701,6 @@ fn expected_version(declared: &Value) -> Result<Option<&str>, String> {
         value.is_some_and(|v| v.trim().is_empty()),
         declared.get("version_requirements").is_some(),
     )?)
-}
-
-#[cfg(not(verus_keep_ghost))]
-// verus-boundary 5ee5f209cabd44da8775bc132caa1db9db014b735e4fc453cbed6f9b5442627b Project the serialized methods using the declared UTF-8 tool identifier for feature queries.
-fn consumers<'a>(operations: &'a [Operation], id: &str) -> Vec<&'a str> {
-    operations
-        .iter()
-        .filter(|op| op.method.tool == id)
-        .map(|op| op.method.operation.as_str())
-        .collect()
 }
 
 /// Run the owner's pure version check only after validating the observed process.

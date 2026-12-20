@@ -116,6 +116,73 @@ pub fn assign_plan<K: Ord + DeepView>(plans: &BTreeSet<K>, assigned: &mut BTreeS
     }
 }
 
+pub enum AssignmentIssue<'a> { Unknown(&'a String), Duplicate(&'a String) }
+
+/// Accumulate the exact plan names for this unit. Failed insertions
+/// identify either an unknown plan or a duplicate in the visited prefix.
+pub fn assign_tests<'a>(plans: &BTreeSet<String>, assigned: &mut BTreeSet<String>, tests: &'a [String])
+    -> (result: Result<(), AssignmentIssue<'a>>)
+    requires vstd::laws_cmp::obeys_cmp::<String>(), vstd::laws_cmp::obeys_cmp_deep_eq::<String>(),
+        btree_set_inv(plans), btree_set_inv(old(assigned)),
+    ensures btree_set_inv(final(assigned)), ({
+        let names = tests@.map_values(|s: String| s@);
+        let before = old(assigned).deep_view();
+        match result {
+            Ok(()) => names.no_duplicates() && names.to_set().disjoint(before)
+                && names.to_set().subset_of(plans.deep_view())
+                && final(assigned).deep_view() == before.union(names.to_set()),
+            Err(AssignmentIssue::Unknown(id)) => names.contains(id@) && !plans.deep_view().contains(id@),
+            Err(AssignmentIssue::Duplicate(id)) => names.contains(id@)
+                && (before.contains(id@) || !names.no_duplicates()),
+        }
+    }),
+{
+    let ghost names = tests@.map_values(|s: String| s@);
+    let ghost before = old(assigned).deep_view();
+    let mut i = 0usize;
+    assert(names.take(0).to_set() =~= Set::<Seq<char>>::empty());
+    assert(before.union(names.take(0).to_set()) =~= before);
+    while i < tests.len()
+        invariant i <= tests.len(), names == tests@.map_values(|s: String| s@),
+            before == old(assigned).deep_view(),
+            vstd::laws_cmp::obeys_cmp::<String>(), vstd::laws_cmp::obeys_cmp_deep_eq::<String>(),
+            btree_set_inv(plans), btree_set_inv(assigned),
+            names.take(i as int).no_duplicates(), names.take(i as int).to_set().disjoint(before),
+            names.take(i as int).to_set().subset_of(plans.deep_view()),
+            assigned.deep_view() == before.union(names.take(i as int).to_set()),
+        decreases tests.len() - i,
+    {
+        let test = &tests[i];
+        let ghost prefix = names.take(i as int);
+        assert(names[i as int] == test@);
+        assert(names.contains(test@));
+        match assign_plan(plans, assigned, test.clone()) {
+            PlanAssignment::Unknown => return Err(AssignmentIssue::Unknown(test)),
+            PlanAssignment::Duplicate => {
+                proof {
+                    if !before.contains(test@) {
+                        assert(prefix.contains(test@));
+                        let j = choose|j: int| 0 <= j < prefix.len() && prefix[j] == test@;
+                        assert(names[j] == names[i as int]);
+                        assert(!names.no_duplicates());
+                    }
+                }
+                assert(before.contains(test@) || !names.no_duplicates());
+                return Err(AssignmentIssue::Duplicate(test));
+            },
+            PlanAssignment::Accepted => {},
+        }
+        proof {
+            prefix.lemma_push_to_set_commute(test@);
+            assert(names.take(i as int + 1) =~= prefix.push(test@));
+            assert(assigned.deep_view() =~= before.union(names.take(i as int + 1).to_set()));
+        }
+        i += 1;
+    }
+    assert(names.take(i as int) =~= names);
+    Ok(())
+}
+
 /// A shared row must name at least two distinct registered units, without repeated names.
 pub fn valid_shared_row<K: Ord + DeepView, V>(members: &BTreeSet<K>, list_len: usize, units: &BTreeMap<K,V>)
     -> (valid: bool)
@@ -260,7 +327,7 @@ pub fn required(units: &BTreeMap<String, Unit>, selected: &BTreeSet<String>) -> 
 /// is deliberately a pure map operation shared by the full route and the
 /// scoped adapter; it never discovers plans or derives ownership from paths.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 3ec82fd278e4605317a3d26824036a5f7043356de047790a585ac13c226f476e Project registered unit rows into assign_plan, valid_shared_row, shared_operation_matches and registered_keys with per-ID diagnostics.
+// verus-boundary 0b264e12bb36bcd8422d22fd5fbb007b2f5873680f112ccc3ce2f05119dacf3d Project registered unit rows into assign_tests, valid_shared_row, shared_operation_matches and registered_keys with per-ID diagnostics.
 pub fn assignments(
     units: &BTreeMap<String, Unit>,
     plans: &BTreeSet<String>,
@@ -272,15 +339,12 @@ pub fn assignments(
         if !valid_unit_id(unit.as_bytes()) {
             return Err(format!("invalid CI unit ID: {unit:?}"));
         }
-        for test in &definition.tests {
-            match assign_plan(plans, &mut assigned, test.clone()) {
-                PlanAssignment::Accepted => {}
-                PlanAssignment::Unknown => return Err(format!("unknown CI unit plan: {test}")),
-                PlanAssignment::Duplicate => {
-                    return Err(format!("duplicate CI unit plan assignment: {test}"));
-                }
+        assign_tests(plans, &mut assigned, &definition.tests).map_err(|issue| match issue {
+            AssignmentIssue::Unknown(test) => format!("unknown CI unit plan: {test}"),
+            AssignmentIssue::Duplicate(test) => {
+                format!("duplicate CI unit plan assignment: {test}")
             }
-        }
+        })?;
     }
     if !predecessors_ready(plans, &assigned) {
         return Err("missing CI unit plan assignment".into());

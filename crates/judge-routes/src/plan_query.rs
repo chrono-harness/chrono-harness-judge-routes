@@ -421,7 +421,7 @@ pub fn check_plan(input: impl Read) -> Result<Value, String> {
 
 /// Project a retained plan without running tools or equating existing tools with future outputs.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 4d3ff3731a1f2c643156f1e29a8a061e22e899468d8124ed2308329e49c1d535 Project native path and JSON fields for owner, candidate, stage, tool and graph checks into concept JSON.
+// verus-boundary 81b25e375b8f6c9eff8887d2dffaf6b543be97a0fd468c1136f9fa152c7d6066 Project native path and JSON fields for candidate, stage, tool and graph checks into concept JSON.
 pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -550,7 +550,11 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
             crate::check_features(
                 declared,
                 tool,
-                || crate::consumers(&plan.operations, key),
+                || {
+                    crate::consumers(&plan.operations, key, |op| {
+                        (&op.method.tool, &op.method.operation)
+                    })
+                },
                 crate::commands::query,
             )?;
             nodes.push(

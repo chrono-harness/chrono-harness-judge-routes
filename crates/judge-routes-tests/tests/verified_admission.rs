@@ -19,6 +19,15 @@ mod release_observation;
 
 #[cfg(not(verus_keep_ghost))]
 #[test]
+fn feature_consumers_retain_only_the_target_tools_plan_order() {
+    let rows = [("build", "third"), ("verify", "second"), ("build", "first")];
+    let names = library::consumers(&rows, "build", |row| *row);
+    assert_eq!(names, ["third", "first"]);
+    assert!(library::consumers(&rows, "unused", |row| *row).is_empty());
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
 fn object_ids_and_stage_bindings_are_unambiguous() {
     use library::plan_query::{check_candidate, native_entry, stage_allowed, valid_owner};
     use library::source_plan::valid_object_id;
