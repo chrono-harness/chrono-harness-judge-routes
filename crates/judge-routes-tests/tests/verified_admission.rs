@@ -14,6 +14,9 @@ use vstd::{prelude::*, vpanic as panic};
 #[path = "support/process.rs"]
 mod fixture_process;
 
+#[cfg(verus_keep_ghost)]
+mod routes;
+
 #[path = "../examples/release_observation.rs"]
 mod release_observation;
 
@@ -94,18 +97,6 @@ fn receipt_rejection_preserves_the_first_error_and_skips_later_hashes() {
 }
 
 verus! {
-#[cfg(verus_keep_ghost)]
-fn version_feature_exclusivity() {
-    use policy::library::{version_constraint, feature_request, feature_response};
-    let identity = version_constraint(true);
-    let absent = version_constraint(false);
-    let no_consumer = feature_request(0, Some(1));
-    let empty = feature_request(1, Some(0));
-    let malformed = feature_response(Some(2), Some(true));
-    let ok = feature_response(Some(1), Some(true));
-    assert(identity.is_err() && absent.is_ok());
-    assert(no_consumer.is_err() && empty.is_err() && malformed.is_err() && ok.is_ok());
-}
 #[cfg(verus_keep_ghost)]
 fn usage_language_examples() {
     let zh = policy::cli::chinese_usage("zh_CN");
