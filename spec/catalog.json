@@ -18,7 +18,7 @@
     {
       "id": "judge-routes/consumer-plan-binding",
       "title": "Supply independent hosts with methods, plans and receipts",
-      "behavior": "Bind the operation ID, owner, tool and argv to the actual execution plan. Independent hosts check execution receipts against those fields.",
+      "behavior": "Bind the operation ID, owner, tool and argv to the actual execution plan. Independent hosts check execution receipts against those fields. In 0.1.22, source-plan-v1 forwards an optional first-registration base and profile to source-coverage-v1 only for observed Git with no previous registry. Other requests retain their original format and endpoint checks.",
       "acceptance": [
         "Full and partial plans and offline replay allow omission of an exact version. For version_requirements, check capabilities against original version output and operations that actually use the tool. Preserve failed processes and evidence errors.",
         "A full plan can run declared system commands by PATH or absolute path without registering machine file digests. Explicit release inputs must still match. Register other candidate programs in FILEMAP.",
