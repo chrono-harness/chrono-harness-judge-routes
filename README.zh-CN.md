@@ -10,7 +10,7 @@
 
 ## 查询实际等待关系
 
-运行 `chrono-judge-routes plan-concepts-v1`，从标准输入读取一个 JSON 对象。传入仓库全名 `repository`、候选完整提交 `commit`、执行计划 `plan` 和工具原登记数组 `declarations`。原生检查从报告的 routes 判官取 `response.outputs.execution_plan`，从同一候选所选平台配置取 `tools`。按工具 `id` 查找原登记的 `program`、`version_argv` 和 `expected_version`。调用方负责核实报告与宿主、登记和版本的一致性。
+运行 `chrono-judge-routes plan-concepts-v1`，从标准输入读取一个 JSON 对象。传入仓库全名 `repository`、候选完整提交 `commit`、执行计划 `plan` 和工具原登记数组 `declarations`。原生检查从报告的 routes 判官取 `response.outputs.execution_plan`，从同一候选所选平台配置取 `tools`。按工具 `id` 查找原登记的 `program`、`version_argv` 和可选的 `version_requirements`。调用方负责核实报告与宿主、登记和版本的一致性。
 
 绑定了运行身份和 `chrono-harness check` 入口的计划可以省略 `stages`。带 Verus 输出合同的操作属于 `verify`，其余属于 `check`。其他入口需提供完整的阶段数组 `stages`，例如 `[{"operation":"check","stage":"test"}]`。每项操作恰好出现一次。显式数组有缺口时仍报错，不回填阶段。
 
@@ -29,7 +29,7 @@
 
 完整计划接受已登记的系统命令，如 `bash` 或 `/bin/bash`。本机命令按实际功能声明最低版本。无需预存本机文件摘要，每次仍记录实际程序并核对本次执行。已登记的发行输入继续核对摘要。仓库内其余可执行文件必须登记在 FILEMAP。
 
-完整和局部计划、离线回放及 `plan-concepts-v1` 均允许省略 `expected_version` 或填 null。仍须核实路径、摘要、实际参数、目录、环境、输出字节和执行结果。工具节点分别保留实际 `version` 与精确承诺 `expected_version`，显式精确值必须匹配。图查询不为执行和收集授权。
+完整和局部计划、离线回放及 `plan-concepts-v1` 均拒绝 `expected_version` 字段，包括 null。按操作登记能力要求。实际版本和程序摘要标识本次进程，仍须核对命令、目录、环境、输出字节与结果。图查询不为执行和收集授权。
 
 需要版本特有功能时，在工具上用 `version_requirements` 登记非空数组，每项写操作 ID `consumer`、功能 `feature` 和最低版本 `minimum`。例如只有 `verify` 需要 Python 3.11 的 `tomllib` 时，登记 `[{"consumer":"verify","feature":"tomllib","minimum":"3.11.0"}]`。不得与精确版本并用。Routes 把实际使用该工具的操作和原始输出交给 Runner 的 `tool-version-v1`，只选 `build` 时不会套用 `verify` 的要求。离线使用 `retained-tool-v1` 时，调用者从原登记传入 `version_requirements` 并以 `consumers` 数组传入原计划中使用该工具的操作 ID。
 
@@ -48,7 +48,7 @@ projects 在宿主选定的 routes 发行上使用以下查询。每个查询从
 - `check-plan-v1` 校验原始计划的身份、操作顺序、资源声明和执行限制，返回 `plan` 身份。
 - `dispatch-plan-v1` 在执行前校验同一原始计划，返回其 `plan` 身份、`dispatch.max_running` 并发上限和 `dispatch.order`。次序为覆盖全部操作的零基下标，优先项按登记次序排列，其余沿用原计划次序。projects 按这个次序查找就绪操作，并与正在运行的操作核对原计划中的资源和输出路径。查询和回放均可在空 PATH 下使用。
 - `unit-declarations-v1` 接收原始 `request`、`effective_inputs`、两组登记 `filemap` 和 `projects`、每个测试的 `test_operations`、全局选择 `global` 和其中一个执行单元的选择 `unit`。返回请求身份、绑定、全局操作图及该单元展开后的操作。
-- `retained-tool-v1` 核对采集时的 `tool`、`program`、`version_argv`、`environment`、`root` 及 `expected_version`，成功返回工具的 `sha256`。收集端可在原执行目录和工具已经清除后核对此凭证。
+- `retained-tool-v1` 核对采集时的 `tool`、`program`、`version_argv`、`environment`、`root` 和可选的功能要求，成功返回工具的 `sha256`。收集端可在原执行目录和工具已经清除后核对此凭证。
 
 ### 重放回执
 

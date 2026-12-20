@@ -14,6 +14,9 @@ use vstd::{prelude::*, vpanic as panic};
 #[path = "support/process.rs"]
 mod fixture_process;
 
+#[cfg(verus_keep_ghost)]
+mod routes;
+
 #[path = "../examples/release_observation.rs"]
 mod release_observation;
 
@@ -94,21 +97,6 @@ fn receipt_rejection_preserves_the_first_error_and_skips_later_hashes() {
 }
 
 verus! {
-#[cfg(verus_keep_ghost)]
-fn version_feature_exclusivity() {
-    use policy::library::{version_constraint, feature_request, feature_response};
-    let valid = version_constraint(Some(7u8), false, false, false);
-    let conflict = version_constraint(Some(7u8), false, false, true);
-    let blank = version_constraint(Some(7u8), false, true, false);
-    let absent = version_constraint(None::<u8>, true, false, true);
-    let no_consumer = feature_request(0, Some(1));
-    let empty = feature_request(1, Some(0));
-    let malformed = feature_response(Some(2), Some(true));
-    let ok = feature_response(Some(1), Some(true));
-    assert(valid == Ok::<Option<u8>, &'static str>(Some(7)));
-    assert(conflict.is_err() && blank.is_err() && absent.is_ok());
-    assert(no_consumer.is_err() && empty.is_err() && malformed.is_err() && ok.is_ok());
-}
 #[cfg(verus_keep_ghost)]
 fn usage_language_examples() {
     let zh = policy::cli::chinese_usage("zh_CN");
@@ -940,17 +928,36 @@ fn declared_system_commands_do_not_need_a_machine_digest() {
     let root = Path::new("/repo");
     let retained = json!([{"location":"/bin/bash","sha256":"original"}]);
     let files = json!([{"path":"bin/check"}]);
-    let admits = |program: &str, path: &str, digest: &str, inputs: &serde_json::Value| {
-        tool_origin_matches(root, program, Path::new(path), digest, inputs, &files)
+    let admits = |program: &str, path: &str, inputs: &serde_json::Value| {
+        tool_origin_matches(root, program, Path::new(path), inputs, &files)
     };
-    assert!(admits("bash", "/bin/bash", "new", &json!([])));
-    assert!(admits("/bin/bash", "/bin/bash", "new", &json!([])));
-    assert!(admits("bash", "/bin/bash", "original", &retained));
-    assert!(!admits("bash", "/bin/bash", "new", &retained));
-    assert!(admits("bin/check", "/repo/bin/check", "a", &retained));
-    assert!(!admits("bash", "/repo/bash", "a", &retained));
-    assert!(!admits("bin/check", "/elsewhere/check", "a", &retained));
-    assert!(!admits("/bin/bash", "/other/bash", "a", &json!([])));
+    assert!(admits("bash", "/bin/bash", &json!([])));
+    assert!(admits("/bin/bash", "/bin/bash", &json!([])));
+    assert!(!admits("bash", "/bin/bash", &retained));
+    let installed = json!([{"location":".chrono-harness/bin/tool","presence":"present"}]);
+    let location = ".chrono-harness/bin/tool";
+    let path = "/repo/.chrono-harness/bin/tool";
+    assert!(admits(location, path, &installed));
+    assert!(!admits("bash", path, &installed));
+    assert!(!admits(
+        location,
+        path,
+        &json!([installed[0], installed[0]])
+    ));
+    assert!(!admits(
+        location,
+        path,
+        &json!([{"location":location,"presence":"absent"}])
+    ));
+    assert!(!admits(
+        location,
+        path,
+        &json!([{"location":location,"presence":"present","sha256":"original"}])
+    ));
+    assert!(admits("bin/check", "/repo/bin/check", &retained));
+    assert!(!admits("bash", "/repo/bash", &retained));
+    assert!(!admits("bin/check", "/elsewhere/check", &retained));
+    assert!(!admits("/bin/bash", "/other/bash", &json!([])));
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -1041,6 +1048,16 @@ fn unpinned_tools_still_bind_the_process_and_distinguish_actual_versions() {
     request["reused"] = observe("Python 3.11.2\n");
     std::fs::write(&path, b"changed").unwrap();
     assert!(query(&request).unwrap_err().contains("E_TOOL_BINDING"));
+
+    // The same output from a separately observed build is valid in a fresh plan.
+    let rebuilt = library::sha256(b"changed");
+    request["reused"]["python"]["sha256"] = json!(rebuilt);
+    request["reused"]["python"]["version"]["sha256"] = json!(rebuilt);
+    let third = query(&request).unwrap();
+    assert_ne!(second["identity"], third["identity"]);
+    assert_eq!(third["tools"]["python"]["sha256"], rebuilt);
+    request["declarations"][0]["expected_version"] = Value::Null;
+    assert!(query(&request).unwrap_err().contains("E_TOOL_BINDING"));
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -1074,19 +1091,17 @@ fn plan_concepts_keep_stage_waits_separate_from_observed_tools() {
         "commit":commit,"plan":plan,"stages":[{"operation":"build","stage":"compile"},
         {"operation":"check","stage":"test"}]});
     let mut request = request;
-    request["declarations"] =
-        json!([{"id":"tool","program":"tool","version_argv":["--version"],"expected_version":"1"}]);
+    request["declarations"] = json!([{"id":"tool","program":"tool","version_argv":["--version"]}]);
     let query = |value: &Value| library::plan_query::plan_concepts(value.to_string().as_bytes());
     let graph = query(&request).unwrap();
-    assert_eq!(graph["nodes"][1]["expected_version"], "1");
     let mut unpinned = request.clone();
-    unpinned["declarations"][0]["expected_version"] = Value::Null;
-    let observed = query(&unpinned).unwrap();
-    unpinned["declarations"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("expected_version");
-    assert_eq!(query(&unpinned).unwrap(), observed);
+    for field in ["expected_version", "binary_id", "sha256"] {
+        let mut pinned = request.clone();
+        pinned["declarations"][0][field] = json!("1");
+        assert!(query(&pinned).is_err());
+        pinned["declarations"][0][field] = Value::Null;
+        assert!(query(&pinned).is_err());
+    }
     let mut retained = json!({"tool":plan["tools"]["tool"],"program":"tool",
         "version_argv":["--version"],"environment":{},"root":"/fixture"});
     let replay = |q: &Value, response: Result<Vec<u8>, String>| {
@@ -1118,17 +1133,16 @@ fn plan_concepts_keep_stage_waits_separate_from_observed_tools() {
     retained["expected_version"] = json!("1");
     assert!(replay(&retained, ok()).is_err());
     retained["expected_version"] = Value::Null;
+    assert!(replay(&retained, ok()).is_err());
+    retained.as_object_mut().unwrap().remove("expected_version");
     retained["tool"]["version"]["exit_code"] = json!(3);
     assert!(
         replay(&retained, ok())
             .unwrap_err()
             .contains("E_PROCESS_EVIDENCE")
     );
-    assert_eq!(observed["nodes"][1]["version"], "1");
-    assert_eq!(
-        observed["nodes"][1].get("expected_version"),
-        Some(&Value::Null)
-    );
+    assert_eq!(graph["nodes"][1]["version"], "1");
+    assert!(graph["nodes"][1].get("expected_version").is_none());
     let mut malformed = unpinned.clone();
     malformed["declarations"][0]["expected_version"] = json!(false);
     assert!(query(&malformed).is_err());

@@ -1,15 +1,42 @@
+#![allow(unexpected_cfgs)]
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+fn version_feature_exclusivity() {
+    use super::policy::library::{version_constraint, feature_request, feature_response};
+    let identity = version_constraint(true);
+    let absent = version_constraint(false);
+    let no_consumer = feature_request(0, Some(1));
+    let empty = feature_request(1, Some(0));
+    let malformed = feature_response(Some(2), Some(true));
+    let ok = feature_response(Some(1), Some(true));
+    assert(identity.is_err() && absent.is_ok());
+    assert(no_consumer.is_err() && empty.is_err() && malformed.is_err() && ok.is_ok());
+}
+}
+
+#[cfg(test)]
 #[path = "support/process.rs"]
 mod process;
+#[cfg(test)]
 use chrono_judge_routes::{Receipt, compare, order, prepare};
+#[cfg(test)]
 use chrono_judge_routes::{protocol::CommandSpec, sha256};
+#[cfg(test)]
 use process::run_process_observed;
+#[cfg(test)]
 use serde_json::json;
+#[cfg(test)]
 use std::{collections::BTreeMap, fs, os::unix::fs::symlink};
 
+#[cfg(test)]
 const TOOL: &str = env!("CARGO_BIN_EXE_chrono-judge-routes-test-tool");
 
 // Only registration interprets project definitions. Supply its public response
 // at the command boundary and assert both original documents reach it.
+#[cfg(test)]
 fn registry_reply<'a>(
     input: &'a serde_json::Value,
     methods: serde_json::Value,
@@ -28,15 +55,18 @@ fn registry_reply<'a>(
     }
 }
 
+#[cfg(test)]
 fn declarations() -> serde_json::Value {
-    json!([{"id":"routes-helper","program":TOOL,"version_argv":["--version"],"expected_version":"chrono-judge-routes-test-tool 0.1.0"}])
+    json!([{"id":"routes-helper","program":TOOL,"version_argv":["--version"]}])
 }
+#[cfg(test)]
 fn method<T: serde::de::DeserializeOwned>(id: &str, args: Vec<String>) -> T {
     serde_json::from_value(
         json!({"owner":"script:p","operation":id,"tool":"routes-helper","argv":args}),
     )
     .unwrap()
 }
+#[cfg(test)]
 fn plan<T: serde::de::DeserializeOwned>(operations: &[&str]) -> T {
     serde_json::from_value(json!({
         "operations":operations, "timeout_seconds":10, "output_limit_bytes":4096
@@ -45,6 +75,7 @@ fn plan<T: serde::de::DeserializeOwned>(operations: &[&str]) -> T {
 }
 
 // Supply the public receipt a project executor would send. File observation belongs to projects.
+#[cfg(test)]
 fn original_receipt(
     plan: &chrono_judge_routes::Execution,
     op: &chrono_judge_routes::Operation,
@@ -63,6 +94,7 @@ fn original_receipt(
     receipt
 }
 
+#[cfg(test)]
 fn seal(receipt: &mut Receipt) {
     let mut fields = serde_json::to_value(&*receipt).unwrap();
     fields.as_object_mut().unwrap().remove("digest");
@@ -437,7 +469,7 @@ fn observed_literal_argv_environment_bytes_receipt_and_wrong_run() {
         chrono_judge_routes::plan_query::check_plan(wire_plan.to_string().as_bytes()).unwrap();
     assert_eq!(checked["plan"], plan.identity);
     let mut retained = json!({"tool":tool,"program":TOOL,"version_argv":["--version"],
-        "environment":plan.environment,"root":plan.root,"expected_version":"chrono-judge-routes-test-tool 0.1.0"});
+        "environment":plan.environment,"root":plan.root});
     let verify = |q: &serde_json::Value| {
         chrono_judge_routes::plan_query::retained_tool(q.to_string().as_bytes())
     };
@@ -575,7 +607,7 @@ fn observed_literal_argv_environment_bytes_receipt_and_wrong_run() {
     );
 }
 #[test]
-fn tool_wrong_version_and_replacement_before_launch_fail() {
+fn identity_declarations_and_replacement_before_launch_fail() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("tool");
     symlink(TOOL, &path).unwrap();
@@ -740,7 +772,8 @@ fn reused_tool_observation_avoids_second_version_launch_and_cycle_launches_nothi
     let observed =
         chrono_judge_routes::evidence::tool(&root, program, &version_argv, &environment, 10, 4096)
             .unwrap();
-    let declarations = json!([{"id":"routes-helper","program":program,"version_argv":version_argv,"expected_version":"chrono-judge-routes-test-tool 0.1.0"}]);
+    let declarations =
+        json!([{"id":"routes-helper","program":program,"version_argv":version_argv}]);
     let methods = ["a", "b"]
         .into_iter()
         .map(|id| (id.into(), vec![method(id, vec!["--version".into()])]))

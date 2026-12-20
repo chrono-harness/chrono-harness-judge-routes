@@ -752,17 +752,11 @@ pub fn retained_version_matches(
     expected_program: &str,
     digest: &String,
     observed_digest: &String,
-    version: &str,
-    expected_version: Option<&str>,
 ) -> (matches: bool)
     ensures matches == (
         program@ == expected_program@ && invocation.absolute_path && invocation.same_basename
         && invocation.same_executable && digest@ == observed_digest@ && invocation.same_argv
         && invocation.same_directory && invocation.same_environment
-        && (match expected_version {
-            Some(expected) => version@ == expected@,
-            None => true,
-        })
         && invocation.same_stdout_bytes
     ),
 {
@@ -773,10 +767,7 @@ pub fn retained_version_matches(
     {
         return false;
     }
-    match expected_version {
-        Some(expected) => str::eq(version, expected) && invocation.same_stdout_bytes,
-        None => invocation.same_stdout_bytes,
-    }
+    invocation.same_stdout_bytes
 }
 
 /// An offline observation is sufficient only for collection. Live planning also verifies the file.
