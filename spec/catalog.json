@@ -5,7 +5,7 @@
     {
       "id": "judge-routes/plan-concepts",
       "title": "Show tools and waits from a fixed execution plan in the concept graph",
-      "behavior": "plan-concepts-v1 reads an existing execution plan and the host’s stage declarations. It emits a chrono-concepts/v1 fragment after checking the candidate and operation coverage. The read-only graph distinguishes observed versions from expected_version promises. Omission or explicit null records the observed version. An exact version must match. Check declared capabilities per planned operation. Paths, digests, invocations and output bytes must still match.",
+      "behavior": "plan-concepts-v1 reads an existing execution plan and the host’s stage declarations. It emits a chrono-concepts/v1 fragment after checking the candidate and operation coverage. The read-only graph records the observed version and rejects exact version declarations. Check declared capabilities per planned operation. Paths, digests, invocations and output bytes must still match.",
       "acceptance": [
         "Consumers use consumes to reference observed tools by digest. Reusing an existing tool adds no wait.",
         "Each waits edge points from the consumer to its actual predecessor and includes both stages, the fixed plan identity, producer position and any available artifact declaration.",
@@ -20,8 +20,8 @@
       "title": "Supply independent hosts with methods, plans and receipts",
       "behavior": "Bind the operation ID, owner, tool and argv to the actual execution plan. Independent hosts check execution receipts against those fields. In 0.1.22, source-plan-v1 forwards an optional first-registration base and profile to source-coverage-v1 only for observed Git with no previous registry. Other requests retain their original format and endpoint checks.",
       "acceptance": [
-        "Full and partial plans and offline replay allow omission of an exact version. For version_requirements, check capabilities against original version output and operations that actually use the tool. Preserve failed processes and evidence errors.",
-        "A full plan can run declared system commands by PATH or absolute path without registering machine file digests. Explicit release inputs must still match. Register other candidate programs in FILEMAP.",
+        "Full and partial plans and offline replay reject expected_version, including null. For version_requirements, check capabilities against original version output and operations that actually use the tool. Preserve failed processes and evidence errors.",
+        "A full plan can run declared system commands by PATH or absolute path without registering machine file digests. Use declared installation paths without static executable digests. Verify the actual process against its observation. Register other candidate programs in FILEMAP.",
         "Reject ambiguous IDs, wrong arguments and receipts unrelated to the plan. A correct receipt identifies one registered entry point."
       ],
       "requires": [

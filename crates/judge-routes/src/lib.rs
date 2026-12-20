@@ -104,17 +104,16 @@ where C: FnOnce(A) -> Result<T, E>, L: FnOnce(A) -> Result<T, E>,
     if collect { collection(inputs) } else { live(inputs) }
 }
 
-pub fn version_constraint<T>(declared: Option<T>, absent_or_null: bool, blank: bool, features: bool)
-    -> (result: Result<Option<T>, &'static str>)
+pub fn version_constraint(has_identity: bool)
+    -> (result: Result<(), &'static str>)
     ensures
-        result.is_ok() == (if declared.is_some() { !blank && !features } else { absent_or_null }),
-        result matches Ok(value) ==> value == declared,
-        result matches Err(reason) ==> reason@ == "E_TOOL_BINDING: invalid or conflicting expected_version"@,
+        result.is_ok() == !has_identity,
+        result matches Err(reason) ==> reason@ == "E_TOOL_BINDING: declare capabilities instead of an executable identity"@,
 {
-    match declared {
-        Some(value) if !blank && !features => Ok(Some(value)),
-        None if absent_or_null => Ok(None),
-        _ => Err("E_TOOL_BINDING: invalid or conflicting expected_version"),
+    if has_identity {
+        Err("E_TOOL_BINDING: declare capabilities instead of an executable identity")
+    } else {
+        Ok(())
     }
 }
 
@@ -540,7 +539,7 @@ pub fn prepare(
 }
 /// Registered full/scoped callers share one preparation owner and process engine.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 302f2a5fc3d416b95ac9a5ed0aa9c7b06ebb94e4bccdb21e664e279fa76fb00f Read tool JSON, resolve the root and supply probe and consumer fields to retain_or_observe and consumers.
+// verus-boundary a8e077698745170b5fdd610862195896de3b780e3b7e986e0e6621a7ff150ade Read tool JSON, resolve the root and supply probe and consumer fields to retain_or_observe and consumers.
 pub fn prepare_scheduled(
     root: &Path,
     binding: Value,
@@ -579,6 +578,12 @@ pub fn prepare_scheduled(
         let Some(&t) = verified_admission::unique_action(&defs) else {
             return Err(format!("E_ROUTE_AMBIGUOUS: tool {id}"));
         };
+        validate_declaration(t).map_err(|cause| {
+            format!(
+                "{cause}: {} operation {} (tool {id})",
+                op.method.owner, op.method.operation
+            )
+        })?;
         let program = t["program"].as_str().ok_or("tool program")?;
         let argv: Vec<String> =
             serde_json::from_value(t["version_argv"].clone()).map_err(|e| e.to_string())?;
@@ -592,15 +597,16 @@ pub fn prepare_scheduled(
                 op.output_limit_bytes,
             )
         })?;
-        let expected = expected_version(t)?;
-        validate_tool(&tool, program, &argv, &environment, &root, expected).map_err(|cause| {
-            // Keep the original probe even though no executable plan can be admitted.
-            failure_outputs.insert("tools".into(), json!({(id): &tool}));
-            format!(
-                "{cause}: {} operation {} (tool {id})",
-                op.method.owner, op.method.operation
-            )
-        })?;
+        validate_tool_inner(&tool, program, &argv, &environment, &root, ToolUse::Live).map_err(
+            |cause| {
+                // Keep the original probe even though no executable plan can be admitted.
+                failure_outputs.insert("tools".into(), json!({(id): &tool}));
+                format!(
+                    "{cause}: {} operation {} (tool {id})",
+                    op.method.owner, op.method.operation
+                )
+            },
+        )?;
         check_features(
             t,
             &tool,
@@ -661,28 +667,15 @@ pub fn prepare_collection(
     Ok(plan)
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 229a08413e8b82257fe41d7f02fb744c9794898f69382948f79dc660429bf679 Supply recorded paths and environment to the retained branch of accept_tool_version.
+// verus-boundary fa8438105089a515d4964f438be4bfa92fe49f6d488d3080cd017369f671be32 Supply recorded paths and environment to the retained branch of accept_tool_version.
 pub fn validate_retained_tool(
     tool: &Tool,
     program: &str,
     argv: &[String],
     env: &BTreeMap<String, String>,
     root: &Path,
-    expected: Option<&str>,
 ) -> Result<(), String> {
-    validate_tool_inner(tool, program, argv, env, root, expected, ToolUse::Retained)
-}
-#[cfg(not(verus_keep_ghost))]
-// verus-boundary acb589ab28c3ed8d599c1c9c2f7f01b26695ecbe6d886d28719fddf00e27eedc Supply live filesystem observations to the live branch of accept_tool_version.
-pub fn validate_tool(
-    tool: &Tool,
-    program: &str,
-    argv: &[String],
-    env: &BTreeMap<String, String>,
-    root: &Path,
-    expected: Option<&str>,
-) -> Result<(), String> {
-    validate_tool_inner(tool, program, argv, env, root, expected, ToolUse::Live)
+    validate_tool_inner(tool, program, argv, env, root, ToolUse::Retained)
 }
 #[cfg(not(verus_keep_ghost))]
 enum ToolUse {
@@ -691,16 +684,17 @@ enum ToolUse {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary f7b6606ae316df954cddca68fb7dae3d6df4f1c4332b8153f77b60c690080339 Map JSON null, string and whitespace observations to version_constraint.
-fn expected_version(declared: &Value) -> Result<Option<&str>, String> {
-    let field = declared.get("expected_version");
-    let value = field.and_then(Value::as_str);
-    Ok(version_constraint(
-        value,
-        matches!(field, None | Some(Value::Null)),
-        value.is_some_and(|v| v.trim().is_empty()),
-        declared.get("version_requirements").is_some(),
-    )?)
+// verus-boundary 20ad6a8636017fb9a082342a1f2a85858a3d456834596a3fa50745ac1f58919b Project the allowed JSON declaration fields into version_constraint.
+fn validate_declaration(declared: &Value) -> Result<(), String> {
+    let fields = declared
+        .as_object()
+        .ok_or("E_TOOL_BINDING: tool declaration")?;
+    Ok(version_constraint(fields.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "id" | "program" | "resolution" | "version_argv" | "version_requirements"
+        )
+    }))?)
 }
 
 /// Run the owner's pure version check only after validating the observed process.
@@ -725,14 +719,13 @@ fn check_features<'a>(
     Ok(())
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 7b1345d7f3ceb3a1974a87add834a92977b208c17d9f07cf620bc0cd55f02277 Supply filesystem, lossy stderr and process observations to retained_version_matches and accept_tool_version.
+// verus-boundary bc2b3f736621e4af3947b2a4b9f0e31daa6686aa13abd3a5b87731886d1a2c9d Supply filesystem, lossy stderr and process observations to retained_version_matches and accept_tool_version.
 fn validate_tool_inner(
     tool: &Tool,
     program: &str,
     argv: &[String],
     env: &BTreeMap<String, String>,
     root: &Path,
-    expected: Option<&str>,
     usage: ToolUse,
 ) -> Result<(), String> {
     let actual = &tool.version;
@@ -772,8 +765,6 @@ fn validate_tool_inner(
         program,
         &tool.sha256,
         &actual.sha256,
-        actual.stdout.trim_end(),
-        expected,
     );
     verified_admission::accept_tool_version(matches, matches!(usage, ToolUse::Live), || {
         fs::read(&tool.path)
@@ -783,22 +774,29 @@ fn validate_tool_inner(
     Ok(())
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 62e84ab130a7d8526ccedf82b75b504f09fd64d20bb13b4f617578d54ede9cfe Resolve path equality and JSON registry matches for admit_tool_origin.
+// verus-boundary cd7ae67d481e95b42f0e90161cfcf199195e74d1aa5f1154931980a3d788f803 Resolve path equality and JSON registry matches for admit_tool_origin.
 pub fn tool_origin_matches(
     root: &Path,
     program: &str,
     path: &Path,
-    digest: &str,
     inputs: &Value,
     files: &Value,
 ) -> bool {
     let Some(inputs) = inputs.as_array() else {
         return false;
     };
-    let retained = inputs
+    let mut origins = inputs
         .iter()
-        .find(|i| i["location"].as_str().is_some_and(|p| root.join(p) == path))
-        .map(|i| i["sha256"] == digest);
+        .filter(|i| i["location"].as_str().is_some_and(|p| root.join(p) == path));
+    let retained = origins.next().map(|i| {
+        origins.next().is_none()
+            && i["presence"] == "present"
+            && i.get("sha256").is_none()
+            && i.get("length").is_none()
+            && (root.join(program) == path
+                || (path.strip_prefix(root).is_err()
+                    && path.file_name() == Some(Path::new(program).as_os_str())))
+    });
     let candidate = path.strip_prefix(root).ok().map(|relative| {
         relative.to_str().is_some_and(|p| {
             files
@@ -1113,7 +1111,7 @@ fn artifact_directories(config: &Value) -> Result<Vec<&str>, String> {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 2c4eb76067955fbabda5ca4ed9de0d3d458d365fab6e10b037c68a26c91271ff Bind Registration, FILEMAP, source coverage and tool observations to admission, global_selection and prepare_for_scope.
+// verus-boundary 50fa173c1aa166f03abb7e092d8b8e94f039b25d9837e9e54c3eb477442de5f2 Bind Registration, FILEMAP, source coverage and tool observations to admission, global_selection and prepare_for_scope.
 fn evaluate(
     req: &Request,
     git: &mut Value,
@@ -1230,7 +1228,6 @@ fn evaluate(
             &req.candidate.root,
             &tool.program,
             &tool.path,
-            &tool.sha256,
             &r.config["environment"]["inputs"],
             &candidate.filemap["files"],
         ) {

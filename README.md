@@ -11,7 +11,7 @@ Follow [setup](.chrono-harness/USAGE.md) at the repository root, then run `mise 
 <a id="查询实际等待关系"></a>
 ## Inspect waits in a plan
 
-1. Take `response.outputs.execution_plan` from the Routes judge in the native report. Get `tools` from the platform configuration selected for that candidate. Match declarations by tool `id` to recover `program`, `version_argv` and `expected_version`. Verify that the report matches the host, registration and revision.
+1. Take `response.outputs.execution_plan` from the Routes judge in the native report. Get `tools` from the platform configuration selected for that candidate. Match declarations by tool `id` to recover `program`, `version_argv` and any `version_requirements`. Verify that the report matches the host, registration and revision.
 2. Send one JSON object to `chrono-judge-routes plan-concepts-v1` on stdin. Supply full repository name `repository`, full candidate commit `commit`, execution plan `plan` and original tool declaration array `declarations`.
 3. A plan bound to a run and the `chrono-harness check` entry may omit `stages`. Verus output contracts imply `verify`. Other operations use `check`. For other entry points supply a complete array such as `[{"operation":"check","stage":"test"}]`. List each operation exactly once. Explicit gaps fail.
 4. On exit 0, feed the `chrono-concepts/v1` stdout fragment to `chrono-spec graph --fragment`. On exit 2, check for a wrong candidate, omitted operation or global declaration without a tool observation. The query checks plan identity, candidate, selected operations, predecessors, scheduling and tool receipts without running business processes.
@@ -28,7 +28,7 @@ Plan digests distinguish operation instances. SHA-256 and original version outpu
 
 Full plans accept registered system commands such as `bash` or `/bin/bash`. Declare minimum versions for specific capabilities. No stored machine file digest is needed. Each execution records and checks the actual program. Release inputs still require digest checks. Register other repository executables in FILEMAP.
 
-Full and partial plans, offline replay and `plan-concepts-v1` accept absent or null `expected_version`. Still check path, digest, actual arguments, directory, environment, output bytes and result. Tool nodes retain observed `version` separately from the exact `expected_version`, which must match when set.
+Full and partial plans, offline replay and `plan-concepts-v1` reject `expected_version`, including null. Register the capabilities used by each operation. The observed version and executable digest still identify the actual process. Verify the command, directory, environment, output bytes and result.
 
 For a capability, use a nonempty `version_requirements` array instead of an exact version. Each item names a `consumer` operation, `feature` and `minimum`. For example, `[{"consumer":"verify","feature":"tomllib","minimum":"3.11.0"}]` requires Python 3.11 for `verify` alone. Routes sends Runner’s `tool-version-v1` original output and actual consuming operations. Selecting only `build` skips this requirement. For offline `retained-tool-v1`, supply original requirements and the original consuming operation IDs as `consumers`.
 
@@ -46,7 +46,7 @@ Use one JSON input on stdin per query. JSON results go to stdout. Input or outpu
 | `check-plan-v1` | Projects submits the original plan to check identity, operation order, resources and execution limits. Return the `plan` identity. |
 | `dispatch-plan-v1` | Validate the same plan before execution. Return `plan`, concurrency cap `dispatch.max_running` and `dispatch.order` covering every zero-based index. Priorities follow declaration order, then remaining operations follow plan order. Projects scans ready items in this order and checks running resources and output paths against the plan. Query and replay work with empty PATH. |
 | `unit-declarations-v1` | Provide `request`, `effective_inputs`, `filemap`, `projects`, per-test `test_operations`, global selection `global` and one unit selection `unit`. Return request identity, binding, global operation graph and expanded unit operations. |
-| `retained-tool-v1` | Check collected `tool`, `program`, `version_argv`, `environment`, `root` and `expected_version`. Return tool `sha256` even after removal of the original directory and tool, given valid evidence. |
+| `retained-tool-v1` | Check collected `tool`, `program`, `version_argv`, `environment`, `root` and any declared capability requirements. Return tool `sha256` even after removal of the original directory and tool, given valid evidence. |
 
 ### Replay receipts
 

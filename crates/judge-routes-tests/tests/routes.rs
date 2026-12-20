@@ -29,7 +29,7 @@ fn registry_reply<'a>(
 }
 
 fn declarations() -> serde_json::Value {
-    json!([{"id":"routes-helper","program":TOOL,"version_argv":["--version"],"expected_version":"chrono-judge-routes-test-tool 0.1.0"}])
+    json!([{"id":"routes-helper","program":TOOL,"version_argv":["--version"]}])
 }
 fn method<T: serde::de::DeserializeOwned>(id: &str, args: Vec<String>) -> T {
     serde_json::from_value(
@@ -437,7 +437,7 @@ fn observed_literal_argv_environment_bytes_receipt_and_wrong_run() {
         chrono_judge_routes::plan_query::check_plan(wire_plan.to_string().as_bytes()).unwrap();
     assert_eq!(checked["plan"], plan.identity);
     let mut retained = json!({"tool":tool,"program":TOOL,"version_argv":["--version"],
-        "environment":plan.environment,"root":plan.root,"expected_version":"chrono-judge-routes-test-tool 0.1.0"});
+        "environment":plan.environment,"root":plan.root});
     let verify = |q: &serde_json::Value| {
         chrono_judge_routes::plan_query::retained_tool(q.to_string().as_bytes())
     };
@@ -740,7 +740,8 @@ fn reused_tool_observation_avoids_second_version_launch_and_cycle_launches_nothi
     let observed =
         chrono_judge_routes::evidence::tool(&root, program, &version_argv, &environment, 10, 4096)
             .unwrap();
-    let declarations = json!([{"id":"routes-helper","program":program,"version_argv":version_argv,"expected_version":"chrono-judge-routes-test-tool 0.1.0"}]);
+    let declarations =
+        json!([{"id":"routes-helper","program":program,"version_argv":version_argv}]);
     let methods = ["a", "b"]
         .into_iter()
         .map(|id| (id.into(), vec![method(id, vec!["--version".into()])]))

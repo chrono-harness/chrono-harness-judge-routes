@@ -364,7 +364,7 @@ pub fn retained_tool(input: impl Read) -> Result<Value, String> {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary de3f8285e648cb0f7d3443fa24557eb4a84504ec9b8272e72a98272bec21b201 Deserialize version declarations and provide the external feature query for retained tools.
+// verus-boundary b8d70f4ab2cea9947845974cb9ceebba65fb31fbb4d71e1b84861cda02e15241 Deserialize version declarations and provide the external feature query for retained tools.
 pub fn retained_tool_with(
     input: impl Read,
     query: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
@@ -377,7 +377,6 @@ pub fn retained_tool_with(
         version_argv: Vec<String>,
         environment: BTreeMap<String, String>,
         root: PathBuf,
-        expected_version: Option<String>,
         #[serde(default, deserialize_with = "requirements")]
         version_requirements: Option<Vec<Value>>,
         #[serde(default)]
@@ -390,7 +389,7 @@ pub fn retained_tool_with(
         Vec::deserialize(d).map(Some)
     }
     let q: Query = serde_json::from_reader(input).map_err(|e| e.to_string())?;
-    let mut declared = json!({"expected_version":q.expected_version});
+    let mut declared = json!({});
     if let Some(requirements) = q.version_requirements {
         declared["version_requirements"] = Value::Array(requirements);
     }
@@ -400,7 +399,6 @@ pub fn retained_tool_with(
         &q.version_argv,
         &q.environment,
         &q.root,
-        crate::expected_version(&declared)?,
     )?;
     crate::check_features(
         &declared,
@@ -421,7 +419,7 @@ pub fn check_plan(input: impl Read) -> Result<Value, String> {
 
 /// Project a retained plan without running tools or equating existing tools with future outputs.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 81b25e375b8f6c9eff8887d2dffaf6b543be97a0fd468c1136f9fa152c7d6066 Project native path and JSON fields for candidate, stage, tool and graph checks into concept JSON.
+// verus-boundary ec1a17d2e8463f79a74265acfabe770afabc19edfffc6026fceeced4ea730e80 Project native path and JSON fields for candidate, stage, tool and graph checks into concept JSON.
 pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -536,7 +534,7 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
             };
             let argv: Vec<String> = serde_json::from_value(declared["version_argv"].clone())
                 .map_err(|e| e.to_string())?;
-            let expected = crate::expected_version(declared)?;
+            crate::validate_declaration(declared)?;
             crate::validate_retained_tool(
                 tool,
                 declared["program"]
@@ -545,7 +543,6 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
                 &argv,
                 &plan.environment,
                 &plan.root,
-                expected,
             )?;
             crate::check_features(
                 declared,
@@ -560,7 +557,6 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
             nodes.push(
                 json!({"kind":"artifact","stage":"available","instance":tool.sha256,
                 "key":key,"version":tool.version.stdout.trim_end(),
-                "expected_version":expected,
                 "source":format!("{instance}#/tools/{}",key.replace('~',"~0").replace('/',"~1"))}),
             );
         }
