@@ -1048,6 +1048,16 @@ fn unpinned_tools_still_bind_the_process_and_distinguish_actual_versions() {
     request["reused"] = observe("Python 3.11.2\n");
     std::fs::write(&path, b"changed").unwrap();
     assert!(query(&request).unwrap_err().contains("E_TOOL_BINDING"));
+
+    // The same output from a separately observed build is valid in a fresh plan.
+    let rebuilt = library::sha256(b"changed");
+    request["reused"]["python"]["sha256"] = json!(rebuilt);
+    request["reused"]["python"]["version"]["sha256"] = json!(rebuilt);
+    let third = query(&request).unwrap();
+    assert_ne!(second["identity"], third["identity"]);
+    assert_eq!(third["tools"]["python"]["sha256"], rebuilt);
+    request["declarations"][0]["expected_version"] = Value::Null;
+    assert!(query(&request).unwrap_err().contains("E_TOOL_BINDING"));
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -1121,6 +1131,8 @@ fn plan_concepts_keep_stage_waits_separate_from_observed_tools() {
     assert_eq!(replay(&retained, Err(missing.into())).unwrap_err(), missing);
     assert!(replay(&retained, Ok(br#"{"ok":false}"#.to_vec())).is_err());
     retained["expected_version"] = json!("1");
+    assert!(replay(&retained, ok()).is_err());
+    retained["expected_version"] = Value::Null;
     assert!(replay(&retained, ok()).is_err());
     retained.as_object_mut().unwrap().remove("expected_version");
     retained["tool"]["version"]["exit_code"] = json!(3);
