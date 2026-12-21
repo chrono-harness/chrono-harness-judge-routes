@@ -1122,7 +1122,7 @@ fn artifact_directories(config: &Value) -> Result<Vec<&str>, String> {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 50fa173c1aa166f03abb7e092d8b8e94f039b25d9837e9e54c3eb477442de5f2 Bind Registration, FILEMAP, source coverage and tool observations to admission, global_selection and prepare_for_scope.
+// verus-boundary 8fae302d158b382d03801eab4c96644cd405bdebe9bfec818825e01eb990cd36 Bind Registration, FILEMAP, source coverage and tool observations to admission, global_selection, finish_coverage and prepare_for_scope.
 fn evaluate(
     req: &Request,
     git: &mut Value,
@@ -1194,12 +1194,10 @@ fn evaluate(
         &global_operations,
         json!({"mode":"request","request":req}),
     )?;
-    if !coverage["git_facts"].is_null() {
-        registration::append_source_facts(git, coverage["git_facts"].clone())?;
-    }
-    if let Some(error) = coverage["error"].as_str() {
-        return Err(error.to_owned());
-    }
+    let observed = !coverage.git_facts.is_null();
+    source_plan::finish_coverage(coverage, observed, |facts| {
+        registration::append_source_facts(git, facts)
+    })?;
     let global_selected = selected.clone();
     let selected = unit_selection(req, &selected, &global_plans)?;
     let scheduling = views.scheduling?;
