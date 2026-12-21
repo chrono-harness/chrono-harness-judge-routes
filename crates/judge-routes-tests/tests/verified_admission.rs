@@ -193,6 +193,40 @@ use chrono_judge_routes::source_plan::{Reply, bind_coverage_reply};
 
 #[cfg(not(verus_keep_ghost))]
 #[test]
+fn source_observations_precede_coverage_errors() {
+    use chrono_judge_routes::source_plan::finish_coverage;
+    for observed in [false, true] {
+        for error in [None, Some("coverage".to_owned())] {
+            for append_error in [false, true] {
+                let mut recorded = Vec::new();
+                let reply = Reply {
+                    previous: Some("base".into()),
+                    candidate: "candidate".into(),
+                    git_facts: 27,
+                    error: error.clone(),
+                };
+                let result = finish_coverage(reply, observed, |facts| {
+                    recorded.push(facts);
+                    if append_error {
+                        Err("binding".to_owned())
+                    } else {
+                        Ok(())
+                    }
+                });
+                assert_eq!(recorded, if observed { vec![27] } else { vec![] });
+                let expected = if observed && append_error {
+                    Some("binding".to_owned())
+                } else {
+                    error.clone()
+                };
+                assert_eq!(result.err(), expected);
+            }
+        }
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
 fn first_registration_coordinates_require_observed_git_and_no_existing_registry() {
     use chrono_judge_routes::source_plan::query_with;
     use serde_json::{Value, json};

@@ -75,6 +75,29 @@ pub fn bind_coverage_reply<T>(previous: Option<&str>, candidate: &str, reply: Re
         Err("E_GIT_FACTS: source coverage endpoint identity mismatch")
     }
 }
+
+/// Keep any available process observations even when coverage itself failed.
+pub fn finish_coverage<T, F: FnOnce(T) -> Result<(), String>>(
+    reply: Reply<T>, observed: bool, append: F,
+) -> (out: Result<(), String>)
+    requires observed ==> append.requires((reply.git_facts,)),
+    ensures ({
+        let coverage = match reply.error {
+            Some(error) => Err::<(), String>(error),
+            None => Ok::<(), String>(()),
+        };
+        if observed {
+            exists|merged: Result<(), String>| #[trigger] append.ensures((reply.git_facts,), merged)
+                && out == (if merged.is_err() { merged } else { coverage })
+        } else { out == coverage }
+    }),
+{
+    if observed { append(reply.git_facts)?; }
+    match reply.error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -126,7 +149,7 @@ struct Query {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 99c7d41592a66ae90a2b51e2418e57378cf43487c135d3c3132decd8e0127f8d Encode endpoint and invocation observations and decode the runner reply for bind_coverage_reply.
+// verus-boundary d88413e43e9070f97cb0406169cb6ed92ef2ce53154987986967d62bfc1cc431 Encode endpoint and invocation observations and decode the runner reply for bind_coverage_reply.
 pub(super) fn coverage(
     runner: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
     adoption: Option<Adoption>,
@@ -136,7 +159,7 @@ pub(super) fn coverage(
     methods: &BTreeMap<String, Vec<Method>>,
     operations: &[Operation],
     git: Value,
-) -> Result<Value, String> {
+) -> Result<Reply<Value>, String> {
     let scopes: Vec<_> = methods
         .values()
         .flatten()
@@ -157,12 +180,12 @@ pub(super) fn coverage(
     }
     let bytes = runner("source-coverage-v1", &input)?;
     let reply: Reply<Value> = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    let checked = bind_coverage_reply(
+    bind_coverage_reply(
         previous.map(|endpoint| endpoint.commit.as_str()),
         &candidate.commit,
         reply,
-    )?;
-    serde_json::to_value(checked).map_err(|e| e.to_string())
+    )
+    .map_err(str::to_owned)
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -174,7 +197,7 @@ pub fn query(root: &Path, input: impl Read) -> Result<Value, String> {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 9a8c87a58522e16b81b3f9790602ad97cb7f234c959551bd2f735a215a3f0e22 Read observed Git objects and path bytes for adoption_inputs, valid_relative_path and valid_object_id.
+// verus-boundary 40f8730bd664edff94cc2f6b5566321fc55d53bf29bc966ad5837e397b89096a Read observed Git objects and path bytes for adoption_inputs, valid_relative_path and valid_object_id.
 pub fn query_with(
     input: impl Read,
     runner: impl FnOnce(&str, &Value) -> Result<Vec<u8>, String>,
@@ -195,7 +218,7 @@ pub fn query_with(
         Some(binding) => json!({"mode":"observed","config":binding.config,
             "observations":{"environment":binding.git_facts["environment"],"git_facts":binding.git_facts}}),
     };
-    coverage(
+    let checked = coverage(
         runner,
         q.adoption,
         q.previous.as_ref(),
@@ -204,5 +227,6 @@ pub fn query_with(
         &q.methods,
         &q.operations,
         git,
-    )
+    )?;
+    serde_json::to_value(checked).map_err(|e| e.to_string())
 }
