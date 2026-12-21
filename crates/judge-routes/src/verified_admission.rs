@@ -123,6 +123,22 @@ pub fn same_operations<K: Ord + DeepView>(actual: &BTreeSet<K>, declared: &BTree
     true
 }
 
+pub(crate) fn stage_coverage<K: Ord + DeepView>(
+    actual: &BTreeSet<K>, selected: &BTreeSet<K>, staged: &BTreeSet<K>,
+) -> (result: Result<(), &'static str>)
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_set_inv(actual), btree_set_inv(selected), btree_set_inv(staged),
+    ensures result.is_ok() == (actual.deep_view() == selected.deep_view()
+        && actual.deep_view() == staged.deep_view()),
+        result matches Err(e) ==> e@ == "E_PLAN_BINDING: selected operations, plan and stages differ"@,
+{
+    if same_operations(actual, selected) && same_operations(actual, staged) {
+        Ok(())
+    } else {
+        Err("E_PLAN_BINDING: selected operations, plan and stages differ")
+    }
+}
+
 /// Admit each claimed priority ID at the rank given by its registration order.
 pub fn record_priority<K: Ord + DeepView>(ranks: &mut BTreeMap<K, usize>, id: K, name: &[u8], claimed: bool, rank: usize)
     -> (fresh: bool)

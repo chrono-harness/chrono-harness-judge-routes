@@ -1,9 +1,14 @@
 //! Read and replay route evidence without executing operations or acquiring tools.
+use std::collections::BTreeMap;
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use vstd::std_specs::btree::btree_map_inv;
 use vstd::string::StringExecFns;
+#[cfg(not(verus_keep_ghost))]
+use vstd::view::DeepView;
 
 #[cfg(verus_keep_ghost)]
 use super::source_plan::valid_object_id;
@@ -52,10 +57,47 @@ pub fn native_stage(has_contract: bool) -> (stage: &'static str)
     if has_contract { "verify" } else { "check" }
 }
 
+/// Even an empty explicit list must go through the operation coverage check.
+pub(crate) fn stage_rows<T, F: FnOnce() -> Vec<T>>(
+    explicit: Option<Vec<T>>, command: &str, program: &str, run_present: bool, derive: F,
+) -> (rows: Result<Vec<T>, &'static str>)
+    requires derive.requires(()),
+    ensures match explicit {
+        Some(list) => rows == Ok::<Vec<T>, &'static str>(list),
+        None => if command@ == "check"@ && program@ == "chrono-harness"@ && run_present {
+            rows matches Ok(list) && derive.ensures((), list)
+        } else {
+            rows matches Err(e) && e@ == "E_PLAN_BINDING: missing stages or native check identity"@
+        },
+    },
+{
+    match explicit {
+        Some(list) => Ok(list),
+        None if native_entry(command, program, run_present) => Ok(derive()),
+        None => Err("E_PLAN_BINDING: missing stages or native check identity"),
+    }
+}
+
 pub fn stage_allowed(blank: bool, reserved: bool, repeated: bool) -> (ok: bool)
     ensures ok == (!blank && !reserved && !repeated),
 {
     !blank && !reserved && !repeated
+}
+
+pub(crate) fn record_stage<K: Ord + DeepView>(
+    stages: &mut BTreeMap<K, String>, operation: K, stage: String, blank: bool, reserved: bool,
+) -> (accepted: bool)
+    requires vstd::laws_cmp::obeys_cmp::<K>(), vstd::laws_cmp::obeys_cmp_deep_eq::<K>(),
+        btree_map_inv(old(stages)),
+    ensures btree_map_inv(final(stages)),
+        accepted == (!blank && !reserved && !old(stages).deep_view().contains_key(operation.deep_view())),
+        final(stages).deep_view() == (if accepted {
+            old(stages).deep_view().insert(operation.deep_view(), stage@)
+        } else { old(stages).deep_view() }),
+{
+    if !stage_allowed(blank, reserved, stages.contains_key(&operation)) { return false; }
+    stages.insert(operation, stage);
+    true
 }
 
 pub fn scoped_identity(same_binding: bool) -> (result: Result<(), &'static str>)
@@ -101,11 +143,7 @@ use serde::Deserialize;
 #[cfg(not(verus_keep_ghost))]
 use serde_json::{Value, json};
 #[cfg(not(verus_keep_ghost))]
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    io::Read,
-    path::PathBuf,
-};
+use std::{collections::BTreeSet, io::Read, path::PathBuf};
 
 /// Compare the supplied original receipts against a single validated plan, in plan order.
 #[cfg(not(verus_keep_ghost))]
@@ -419,7 +457,7 @@ pub fn check_plan(input: impl Read) -> Result<Value, String> {
 
 /// Project a retained plan without running tools or equating existing tools with future outputs.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary ec1a17d2e8463f79a74265acfabe770afabc19edfffc6026fceeced4ea730e80 Project native path and JSON fields for candidate, stage, tool and graph checks into concept JSON.
+// verus-boundary 986cdb1b0215d8ae72472a52105a053b8f0f4d65f5d150ed731df262947caf22 Supply native path, whitespace and JSON observations to stage_rows, record_stage and stage_coverage and encode concept nodes and edges.
 pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -449,39 +487,38 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
         plan.binding["candidate"].as_str() == Some(q.commit.as_str()),
     )?;
     let mut stages = BTreeMap::new();
-    let declared = if let Some(explicit) = q.stages {
-        explicit
-    } else {
-        // The native check binds both the run and each verification contract
-        // inside the validated plan. Never infer stages from operation names.
-        let argv = &plan.binding["entry"]["argv"];
-        let program = argv[0]
+    let argv = &plan.binding["entry"]["argv"];
+    let program = argv[0]
+        .as_str()
+        .and_then(|p| std::path::Path::new(p).file_name())
+        .and_then(|p| p.to_str())
+        .unwrap_or_default();
+    let declared = stage_rows(
+        q.stages,
+        argv[1].as_str().unwrap_or_default(),
+        program,
+        plan.binding["run"]
             .as_str()
-            .and_then(|p| std::path::Path::new(p).file_name())
-            .and_then(|p| p.to_str())
-            .unwrap_or_default();
-        if !native_entry(
-            argv[1].as_str().unwrap_or_default(),
-            program,
-            plan.binding["run"]
-                .as_str()
-                .is_some_and(|run| !run.trim().is_empty()),
-        ) {
-            return Err("E_PLAN_BINDING: missing stages or native check identity".into());
-        }
-        plan.operations
-            .iter()
-            .map(|op| Stage {
-                operation: op.method.operation.clone(),
-                stage: native_stage(op.method.output_contract.is_some()).into(),
-            })
-            .collect()
-    };
+            .is_some_and(|run| !run.trim().is_empty()),
+        || {
+            plan.operations
+                .iter()
+                .map(|op| Stage {
+                    operation: op.method.operation.clone(),
+                    stage: native_stage(op.method.output_contract.is_some()).into(),
+                })
+                .collect()
+        },
+    )?;
     for row in declared {
-        if !stage_allowed(
-            row.stage.trim().is_empty(),
-            row.stage.contains(':'),
-            stages.insert(row.operation.clone(), row.stage).is_some(),
+        let blank = row.stage.trim().is_empty();
+        let reserved = row.stage.contains(':');
+        if !record_stage(
+            &mut stages,
+            row.operation.clone(),
+            row.stage,
+            blank,
+            reserved,
         ) {
             return Err(format!(
                 "E_PLAN_BINDING: invalid or duplicate stage for {}",
@@ -499,11 +536,7 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
         .iter()
         .map(|op| &op.method.operation)
         .collect();
-    if !crate::verified_admission::same_operations(&actual, &selected)
-        || !crate::verified_admission::same_operations(&actual, &stages.keys().collect())
-    {
-        return Err("E_PLAN_BINDING: selected operations, plan and stages differ".into());
-    }
+    crate::verified_admission::stage_coverage(&actual, &selected, &stages.keys().collect())?;
     let prefix = format!("{owner}@{}", q.commit);
     let instance = &plan.identity;
     let operation = |key: &str| format!("{prefix}:operation:{}:{instance}:{key}", stages[key]);
