@@ -809,8 +809,9 @@ fn reused_tool_observation_avoids_second_version_launch_and_cycle_launches_nothi
         .version
         .environment
         .insert("UNDECLARED".into(), "value".into());
+    let mut rejected = BTreeMap::new();
     assert!(
-        prepare(
+        chrono_judge_routes::prepare_scheduled(
             &root,
             json!({}),
             &selected,
@@ -819,10 +820,32 @@ fn reused_tool_observation_avoids_second_version_launch_and_cycle_launches_nothi
             &actions,
             &declarations,
             environment.clone(),
-            &wrong
+            &wrong,
+            None,
+            &mut rejected,
         )
         .unwrap_err()
         .contains("E_TOOL_BINDING")
+    );
+    assert_eq!(rejected["tools"], json!(wrong));
+    assert_eq!(fs::read_to_string(root.join("version-count")).unwrap(), "v");
+    let fresh = prepare(
+        &root,
+        json!({"run":"fresh"}),
+        &selected,
+        &plans,
+        &methods,
+        &actions,
+        &declarations,
+        environment.clone(),
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(fresh.operations.len(), 2);
+    assert_eq!(fresh.tools.len(), 1);
+    assert_eq!(
+        fs::read_to_string(root.join("version-count")).unwrap(),
+        "vv"
     );
     plans.get_mut("test:b").unwrap().operations = vec!["b".into(), "a".into()];
     assert!(
@@ -842,7 +865,7 @@ fn reused_tool_observation_avoids_second_version_launch_and_cycle_launches_nothi
     );
     assert_eq!(
         fs::read_to_string(root.join("version-count")).unwrap(),
-        "v",
+        "vv",
         "conflicting plan launched no tool version process"
     );
 }

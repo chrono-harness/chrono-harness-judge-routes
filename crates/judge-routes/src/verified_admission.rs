@@ -820,6 +820,45 @@ where
     }
 }
 
+/// A selected tool is acquired once, after expansion and dependency ordering.
+pub(crate) fn resolve_tool<T, E, F: FnOnce() -> Result<T, E>>(
+    tools: &mut BTreeMap<String, T>, id: &String, acquire: F,
+) -> (out: Result<(), E>)
+    requires btree_map_inv(old(tools)), vstd::laws_cmp::obeys_cmp::<String>(),
+        acquire.requires(()),
+    ensures btree_map_inv(final(tools)), ({
+        let prior = old(tools)@;
+        let seen = exists|k: String| #[trigger] prior.contains_key(k) && k@ == id@;
+        if seen {
+            out == Ok::<(), E>(()) && final(tools)@ == prior
+        } else {
+            exists|r: Result<T,E>| #[trigger] acquire.ensures((), r) && match r {
+                Err(e) => out == Err::<(), E>(e) && final(tools)@ == prior,
+                Ok(value) => out == Ok::<(), E>(()) && exists|key: String|
+                    key@ == id@ && final(tools)@ == prior.insert(key, value),
+            }
+        }
+    }),
+{
+    broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+    proof { operation_name_equality(); }
+    if tools.contains_key(id) { return Ok(()); }
+    let value = acquire()?;
+    let key = id.clone();
+    tools.insert(key, value);
+    Ok(())
+}
+
+/// Preserve the rejected probe with its original error for the failure report.
+pub(crate) fn checked_probe<T, E>(tool: T, checked: Result<(), E>) -> (out: Result<T, (T, E)>)
+    ensures match checked {
+        Ok(()) => out == Ok::<T, (T, E)>(tool),
+        Err(error) => out == Err::<T, (T, E)>((tool, error)),
+    },
+{
+    match checked { Ok(()) => Ok(tool), Err(error) => Err((tool, error)) }
+}
+
 /// A retained input or a workspace path cannot fall back to system command admission.
 pub fn admit_tool_origin(retained: Option<bool>, candidate: Option<bool>, system: bool)
     -> (registered: bool)
