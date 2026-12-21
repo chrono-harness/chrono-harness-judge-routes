@@ -956,7 +956,7 @@ fn compare_validated(
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 3497081237049635bf5397a33200826970f163c59867237b79933e108fa66195 Supply native hashes, paths, decoded streams and compiler evidence to invocation_matches and receipt_checks.
+// verus-boundary 6c6ebf02790656e13110ed9ae206abf1b0bd99dd19fcf7f4613cc060181d0622 Supply paths, streams and compiler observations to receipt_sources, invocation_matches, receipt_checks and finish_receipt.
 fn compare_operation_receipt(
     plan_identity: &String,
     root: &Path,
@@ -971,8 +971,13 @@ fn compare_operation_receipt(
             op.method.owner, op.method.operation, op.method.tool
         )
     };
-    let r = receipt.ok_or_else(|| problem("E_ROUTE_MISSING", "missing execution receipt"))?;
-    let tool = tool.ok_or_else(|| problem("E_TOOL_BINDING", "missing tool"))?;
+    let (r, tool) =
+        verified_admission::receipt_sources(receipt, tool).map_err(|source| match source {
+            verified_admission::MissingSource::Receipt => {
+                problem("E_ROUTE_MISSING", "missing execution receipt")
+            }
+            verified_admission::MissingSource::Tool => problem("E_TOOL_BINDING", "missing tool"),
+        })?;
     let p = &r.process;
     if !verified_admission::invocation_matches(
         &p.argv,
@@ -981,7 +986,7 @@ fn compare_operation_receipt(
     ) {
         return Err(problem("E_RECEIPT_MISMATCH", "invocation arguments differ"));
     }
-    if !verified_admission::receipt_checks(
+    let valid = verified_admission::receipt_checks(
         verified_admission::receipt_target_matches(
             &r.plan,
             plan_identity,
@@ -1029,22 +1034,28 @@ fn compare_operation_receipt(
                 p.stderr == String::from_utf8_lossy(&p.stderr_bytes),
             )
         },
-    )? {
-        return Err(problem(
-            "E_RECEIPT_MISMATCH",
-            "plan/method/tool/cwd/input/environment/output",
-        ));
-    }
-    if !verified_admission::compiler_check_required(
+    );
+    verified_admission::finish_receipt(
+        valid,
         op.method.output_contract.is_some(),
         r.compiler_dependency.is_some(),
         r.compiler_artifact.is_some(),
-    ) {
-        return Ok(());
-    }
-    evidence::compiler(json!({"operation":"check","contract":op.method.output_contract,"stdout":p.stdout_bytes,
-        "argv":op.method.argv,"exit":p.exit_code,"process_failed":p.failure.is_some(),
-        "dependency":r.compiler_dependency,"limit":op.output_limit_bytes,"artifact":r.compiler_artifact})).map(|_| ())
+        || {
+            problem(
+                "E_RECEIPT_MISMATCH",
+                "plan/method/tool/cwd/input/environment/output",
+            )
+        },
+        || {
+            evidence::compiler(json!({
+                "operation":"check","contract":op.method.output_contract,"stdout":p.stdout_bytes,
+                "argv":op.method.argv,"exit":p.exit_code,"process_failed":p.failure.is_some(),
+                "dependency":r.compiler_dependency,"limit":op.output_limit_bytes,
+                "artifact":r.compiler_artifact
+            }))
+            .map(|_| ())
+        },
+    )
 }
 #[cfg(not(verus_keep_ghost))]
 // verus-boundary 22e9194be06a40c2013197b99a4e7dc024961a96c8fd4978eb60e1d3b3ce7257 Project the registration iterator into a map of unique_action results.
