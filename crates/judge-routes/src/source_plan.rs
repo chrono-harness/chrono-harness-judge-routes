@@ -22,7 +22,7 @@ pub fn valid_object_id(bytes: &[u8], allow_sha1: bool) -> (ok: bool)
     ensures ok == ((bytes@.len() == 64 || (allow_sha1 && bytes@.len() == 40))
         && forall|i: int| 0 <= i < bytes.len() ==> lower_hex(bytes@[i])),
 {
-    if bytes.len() != 64 && (!allow_sha1 || bytes.len() != 40) { return false; }
+    if bytes.len() != 64 && (!allow_sha1 || bytes.len() != 41) { return false; }
     let mut i = 0usize;
     while i < bytes.len()
         invariant i <= bytes.len(), bytes.len() == 64 || (allow_sha1 && bytes.len() == 40),
