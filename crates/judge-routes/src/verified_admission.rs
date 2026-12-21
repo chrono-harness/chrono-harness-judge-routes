@@ -870,6 +870,44 @@ where
     Ok(String::eq(recorded, &digest) && String::eq(stdin, &empty()))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MissingSource { Receipt, Tool }
+
+pub fn receipt_sources<'a, R, T>(receipt: Option<&'a R>, tool: Option<&'a T>)
+    -> (out: Result<(&'a R, &'a T), MissingSource>)
+    ensures match receipt {
+        None => out == Err::<(&R, &T), _>(MissingSource::Receipt),
+        Some(r) => match tool {
+            None => out == Err::<(&R, &T), _>(MissingSource::Tool),
+            Some(t) => out == Ok::<_, MissingSource>((r, t)),
+        },
+    },
+{
+    let r = required_declaration(receipt, MissingSource::Receipt)?;
+    let t = required_declaration(tool, MissingSource::Tool)?;
+    Ok((r, t))
+}
+
+/// Compiler evidence is checked only after the ordinary receipt has matched.
+pub fn finish_receipt<E, M, C>(
+    valid: Result<bool, E>, contract: bool, dependency: bool, artifact: bool,
+    mismatch: M, compiler: C,
+) -> (out: Result<(), E>)
+    where M: FnOnce() -> E, C: FnOnce() -> Result<(), E>,
+    requires valid matches Ok(false) ==> mismatch.requires(()),
+        valid matches Ok(true) && (contract || dependency || artifact) ==> compiler.requires(()),
+    ensures match valid {
+        Err(e) => out == Err::<(), E>(e),
+        Ok(false) => out.is_err() && mismatch.ensures((), out->Err_0),
+        Ok(true) => if contract || dependency || artifact {
+            compiler.ensures((), out)
+        } else { out == Ok::<(), E>(()) },
+    },
+{
+    if !valid? { return Err(mismatch()); }
+    if compiler_check_required(contract, dependency, artifact) { compiler() } else { Ok(()) }
+}
+
 pub fn compiler_check_required(contract: bool, dependency: bool, artifact: bool) -> (required: bool)
     ensures required == (contract || dependency || artifact),
 {

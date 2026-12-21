@@ -57,6 +57,52 @@ fn object_ids_and_stage_bindings_are_unambiguous() {
 
 #[cfg(not(verus_keep_ghost))]
 #[test]
+fn receipt_sources_and_compiler_evidence_preserve_error_order() {
+    use policy::{MissingSource, finish_receipt, receipt_sources};
+
+    let receipt = 3u8;
+    let tool = 7u8;
+    assert_eq!(
+        receipt_sources::<u8, u8>(None, None),
+        Err(MissingSource::Receipt)
+    );
+    assert_eq!(
+        receipt_sources::<u8, u8>(None, Some(&tool)),
+        Err(MissingSource::Receipt)
+    );
+    assert_eq!(
+        receipt_sources::<u8, u8>(Some(&receipt), None),
+        Err(MissingSource::Tool)
+    );
+    assert_eq!(
+        receipt_sources(Some(&receipt), Some(&tool)),
+        Ok((&receipt, &tool))
+    );
+    for mask in 0..8 {
+        let (contract, dependency, artifact) = (mask & 1 != 0, mask & 2 != 0, mask & 4 != 0);
+        for (valid, expected) in [(Err(1), Err(1)), (Ok(false), Err(2))] {
+            let result = finish_receipt(valid, contract, dependency, artifact, || 2, || panic!());
+            assert_eq!(result, expected);
+        }
+        let mut calls = 0;
+        let result = finish_receipt(
+            Ok(true),
+            contract,
+            dependency,
+            artifact,
+            || panic!(),
+            || {
+                calls += 1;
+                Err(3)
+            },
+        );
+        assert_eq!(result, if mask == 0 { Ok(()) } else { Err(3) });
+        assert_eq!(calls, i32::from(mask != 0));
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
 fn receipt_rejection_preserves_the_first_error_and_skips_later_hashes() {
     use policy::{invocation_matches, receipt_checks};
     let args = vec![String::from("a"), String::from("b")];
