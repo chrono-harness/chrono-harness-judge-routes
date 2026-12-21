@@ -22,6 +22,7 @@
       "acceptance": [
         "Full and partial plans and offline replay reject expected_version, including null. For version_requirements, check capabilities against original version output and operations that actually use the tool. Preserve failed processes and evidence errors.",
         "A full plan can run declared system commands by PATH or absolute path without registering machine file digests. Use declared installation paths without static executable digests. Verify the actual process against its observation. Register other candidate programs in FILEMAP.",
+        "Without a direct input for an installed v5 tool, accept only its unique present relative_to_tool launcher with the exact name, installation path and effective candidate file digest matching the checked process.",
         "Reject ambiguous IDs, wrong arguments and receipts unrelated to the plan. A correct receipt identifies one registered entry point."
       ],
       "requires": [

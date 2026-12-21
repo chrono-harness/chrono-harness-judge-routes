@@ -28,6 +28,8 @@ Plan digests distinguish operation instances. SHA-256 and original version outpu
 
 Full plans accept registered system commands such as `bash` or `/bin/bash`. Declare minimum versions for specific capabilities. No stored machine file digest is needed. Each execution records and checks the actual program. Release inputs still require digest checks. Register other repository executables in FILEMAP.
 
+For a v5 tool at `.chrono-harness/bin/<name>` without a direct path input, declare the launcher with `relative_to_tool` set to the tool ID and `location` equal to `<name>`. Routes compares the effective candidate file digest to the checked process. A sibling file cannot stand in for the launcher.
+
 Full and partial plans, offline replay and `plan-concepts-v1` reject `expected_version`, including null. Register the capabilities used by each operation. The observed version and executable digest still identify the actual process. Verify the command, directory, environment, output bytes and result.
 
 For a capability, use a nonempty `version_requirements` array instead of an exact version. Each item names a `consumer` operation, `feature` and `minimum`. For example, `[{"consumer":"verify","feature":"tomllib","minimum":"3.11.0"}]` requires Python 3.11 for `verify` alone. Routes sends Runner’s `tool-version-v1` original output and actual consuming operations. Selecting only `build` skips this requirement. For offline `retained-tool-v1`, supply original requirements and the original consuming operation IDs as `consumers`.
