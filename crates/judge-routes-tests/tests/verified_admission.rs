@@ -1242,6 +1242,43 @@ fn plan_concepts_keep_stage_waits_separate_from_observed_tools() {
     let first = query(&native).unwrap();
     assert_eq!(first["nodes"][0]["stage"], "verify");
     assert_eq!(first["nodes"][2]["stage"], "check");
+    let mut explicit = native.clone();
+    explicit["stages"] = request["stages"].clone();
+    let overridden = query(&explicit).unwrap();
+    assert_eq!(overridden["nodes"][0]["stage"], "compile");
+    assert_eq!(overridden["nodes"][2]["stage"], "test");
+    let mismatch = "E_PLAN_BINDING: selected operations, plan and stages differ";
+    for stages in [
+        json!([]),
+        json!([{"operation":"build","stage":"compile"}]),
+        json!([{"operation":"build","stage":"compile"},{"operation":"extra","stage":"test"}]),
+    ] {
+        explicit["stages"] = stages;
+        assert_eq!(query(&explicit).unwrap_err(), mismatch);
+    }
+    for stage in ["  ", "test:local", "valid"] {
+        explicit["stages"] = request["stages"].clone();
+        if stage == "valid" {
+            explicit["stages"][1]["operation"] = json!("build");
+        } else {
+            explicit["stages"][0]["stage"] = json!(stage);
+        }
+        assert_eq!(
+            query(&explicit).unwrap_err(),
+            "E_PLAN_BINDING: invalid or duplicate stage for build"
+        );
+    }
+    let mut partial = native.clone();
+    partial["plan"]["selected"]["test:tool"]["operations"] = json!(["check"]);
+    fix(&mut partial);
+    assert_eq!(query(&partial).unwrap_err(), mismatch);
+    let mut no_run = native.clone();
+    no_run["plan"]["binding"]["run"] = json!("  ");
+    fix(&mut no_run);
+    assert_eq!(
+        query(&no_run).unwrap_err(),
+        "E_PLAN_BINDING: missing stages or native check identity"
+    );
     assert_ne!(first["nodes"][0]["instance"], graph["nodes"][0]["instance"]);
     assert_eq!(first["nodes"][1]["instance"], graph["nodes"][1]["instance"]);
     native["plan"]["binding"]["run"] = json!("run2");
