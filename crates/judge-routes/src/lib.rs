@@ -539,7 +539,7 @@ pub fn prepare(
 }
 /// Registered full/scoped callers share one preparation owner and process engine.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary a8e077698745170b5fdd610862195896de3b780e3b7e986e0e6621a7ff150ade Read tool JSON, resolve the root and supply probe and consumer fields to retain_or_observe and consumers.
+// verus-boundary 5647701aad38a382f47bdda6aafd3d79ea536277a1495f376e5145f1d2f6cc02 Supply JSON, path and probe observations to resolve_tool, retain_or_observe and checked_probe and serialize the original rejected tool.
 pub fn prepare_scheduled(
     root: &Path,
     binding: Value,
@@ -566,58 +566,58 @@ pub fn prepare_scheduled(
     }
     for op in &operations {
         let id = &op.method.tool;
-        if tools.contains_key(id) {
-            continue;
-        }
-        let defs: Vec<_> = declarations
-            .as_array()
-            .ok_or("E_ROUTE_MISSING: tool declarations")?
-            .iter()
-            .filter(|t| t["id"] == *id)
-            .collect();
-        let Some(&t) = verified_admission::unique_action(&defs) else {
-            return Err(format!("E_ROUTE_AMBIGUOUS: tool {id}"));
-        };
-        validate_declaration(t).map_err(|cause| {
-            format!(
-                "{cause}: {} operation {} (tool {id})",
-                op.method.owner, op.method.operation
-            )
-        })?;
-        let program = t["program"].as_str().ok_or("tool program")?;
-        let argv: Vec<String> =
-            serde_json::from_value(t["version_argv"].clone()).map_err(|e| e.to_string())?;
-        let tool = verified_admission::retain_or_observe(reused.get(id).cloned(), || {
-            evidence::tool(
-                &root,
-                program,
-                &argv,
-                &environment,
-                op.timeout_seconds,
-                op.output_limit_bytes,
-            )
-        })?;
-        validate_tool_inner(&tool, program, &argv, &environment, &root, ToolUse::Live).map_err(
-            |cause| {
-                // Keep the original probe even though no executable plan can be admitted.
-                failure_outputs.insert("tools".into(), json!({(id): &tool}));
+        verified_admission::resolve_tool(&mut tools, id, || {
+            let defs: Vec<_> = declarations
+                .as_array()
+                .ok_or("E_ROUTE_MISSING: tool declarations")?
+                .iter()
+                .filter(|t| t["id"] == *id)
+                .collect();
+            let Some(&t) = verified_admission::unique_action(&defs) else {
+                return Err(format!("E_ROUTE_AMBIGUOUS: tool {id}"));
+            };
+            validate_declaration(t).map_err(|cause| {
                 format!(
                     "{cause}: {} operation {} (tool {id})",
                     op.method.owner, op.method.operation
                 )
-            },
-        )?;
-        check_features(
-            t,
-            &tool,
-            || {
-                consumers(&operations, id, |op| {
-                    (&op.method.tool, &op.method.operation)
-                })
-            },
-            commands::query,
-        )?;
-        tools.insert(id.clone(), tool);
+            })?;
+            let program = t["program"].as_str().ok_or("tool program")?;
+            let argv: Vec<String> =
+                serde_json::from_value(t["version_argv"].clone()).map_err(|e| e.to_string())?;
+            let tool = verified_admission::retain_or_observe(reused.get(id).cloned(), || {
+                evidence::tool(
+                    &root,
+                    program,
+                    &argv,
+                    &environment,
+                    op.timeout_seconds,
+                    op.output_limit_bytes,
+                )
+            })?;
+            let checked =
+                validate_tool_inner(&tool, program, &argv, &environment, &root, ToolUse::Live);
+            let tool =
+                verified_admission::checked_probe(tool, checked).map_err(|(tool, cause)| {
+                    // Keep the original probe even though no executable plan can be admitted.
+                    failure_outputs.insert("tools".into(), json!({(id): &tool}));
+                    format!(
+                        "{cause}: {} operation {} (tool {id})",
+                        op.method.owner, op.method.operation
+                    )
+                })?;
+            check_features(
+                t,
+                &tool,
+                || {
+                    consumers(&operations, id, |op| {
+                        (&op.method.tool, &op.method.operation)
+                    })
+                },
+                commands::query,
+            )?;
+            Ok(tool)
+        })?;
     }
     let mut plan = Execution {
         schema: "chrono-execution-plan/v2".into(),
