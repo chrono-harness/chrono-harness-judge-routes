@@ -774,29 +774,61 @@ fn validate_tool_inner(
     Ok(())
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary cd7ae67d481e95b42f0e90161cfcf199195e74d1aa5f1154931980a3d788f803 Resolve path equality and JSON registry matches for admit_tool_origin.
+// verus-boundary 7fcf86777a1c3ce1c9311a2eadda3bf44d1a648330e8f8db4d6d7ba0f374449f Resolve selected tool paths and Registration's effective candidate files for launcher_matches and admit_tool_origin.
 pub fn tool_origin_matches(
     root: &Path,
+    id: &str,
     program: &str,
     path: &Path,
-    inputs: &Value,
+    sha256: &str,
+    config: &Value,
+    observed: &Value,
     files: &Value,
 ) -> bool {
-    let Some(inputs) = inputs.as_array() else {
+    let Some(inputs) = config["environment"]["inputs"].as_array() else {
         return false;
     };
-    let mut origins = inputs
-        .iter()
-        .filter(|i| i["location"].as_str().is_some_and(|p| root.join(p) == path));
-    let retained = origins.next().map(|i| {
-        origins.next().is_none()
-            && i["presence"] == "present"
-            && i.get("sha256").is_none()
-            && i.get("length").is_none()
-            && (root.join(program) == path
-                || (path.strip_prefix(root).is_err()
-                    && path.file_name() == Some(Path::new(program).as_os_str())))
+    let present = |i: &Value| {
+        i["presence"] == "present" && i.get("sha256").is_none() && i.get("length").is_none()
+    };
+    let mut origins = inputs.iter().filter(|i| {
+        i.get("relative_to_tool").is_none()
+            && i["location"].as_str().is_some_and(|p| root.join(p) == path)
     });
+    let retained = origins
+        .next()
+        .map(|i| {
+            origins.next().is_none()
+                && present(i)
+                && (root.join(program) == path
+                    || (path.strip_prefix(root).is_err()
+                        && path.file_name() == Some(Path::new(program).as_os_str())))
+        })
+        .or_else(|| {
+            // prepare_scheduled already bound this ID to one declaration and checked the live probe.
+            let name = program.strip_prefix(".chrono-harness/bin/")?;
+            let mut members = inputs
+                .iter()
+                .filter(|i| i["relative_to_tool"] == id && i["location"] == name);
+            let member = members.next()?;
+            let file = member["id"].as_str().and_then(|key| observed.get(key));
+            Some(verified_admission::launcher_matches(
+                config["schema_version"] == 5
+                    && !id.is_empty()
+                    && members.next().is_none()
+                    && present(member),
+                root.join(program) == path
+                    && path.file_name().and_then(|p| p.to_str()) == Some(name),
+                file.is_some_and(|f| {
+                    f["location"] == name
+                        && f["presence"] == "present"
+                        && f["length"].is_u64()
+                        && f["sha256"].is_string()
+                }),
+                file.and_then(|f| f["sha256"].as_str()).unwrap_or_default(),
+                sha256,
+            ))
+        });
     let candidate = path.strip_prefix(root).ok().map(|relative| {
         relative.to_str().is_some_and(|p| {
             files
@@ -1122,7 +1154,7 @@ fn artifact_directories(config: &Value) -> Result<Vec<&str>, String> {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 8fae302d158b382d03801eab4c96644cd405bdebe9bfec818825e01eb990cd36 Bind Registration, FILEMAP, source coverage and tool observations to admission, global_selection, finish_coverage and prepare_for_scope.
+// verus-boundary 268954895572e5dc09c6d34456f4e8306e4215578d89b0cb25d3f3cf5842666e Bind Registration, FILEMAP, source coverage and tool observations to admission, global_selection, finish_coverage and prepare_for_scope.
 fn evaluate(
     req: &Request,
     git: &mut Value,
@@ -1232,12 +1264,15 @@ fn evaluate(
             )
         },
     )?;
-    for tool in plan.tools.values() {
+    for (id, tool) in &plan.tools {
         if !tool_origin_matches(
             &req.candidate.root,
+            id,
             &tool.program,
             &tool.path,
-            &r.config["environment"]["inputs"],
+            &tool.sha256,
+            &r.config,
+            &inputs["endpoints"]["candidate"]["files"],
             &candidate.filemap["files"],
         ) {
             return Err(format!("E_INPUT_UNDECLARED: tool {}", tool.path.display()));

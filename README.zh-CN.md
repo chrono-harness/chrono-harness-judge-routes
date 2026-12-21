@@ -29,6 +29,8 @@
 
 完整计划接受已登记的系统命令，如 `bash` 或 `/bin/bash`。本机命令按实际功能声明最低版本。无需预存本机文件摘要，每次仍记录实际程序并核对本次执行。已登记的发行输入继续核对摘要。仓库内其余可执行文件必须登记在 FILEMAP。
 
+若 v5 工具位于 `.chrono-harness/bin/<name>` 且没有直接路径输入，用 `relative_to_tool` 指定工具 ID，`location` 填写启动器文件名 `<name>`。Routes 要求有效候选文件摘要与本次进程相同。同目录的其他文件不能代替启动器。
+
 完整和局部计划、离线回放及 `plan-concepts-v1` 均拒绝 `expected_version` 字段，包括 null。按操作登记能力要求。实际版本和程序摘要标识本次进程，仍须核对命令、目录、环境、输出字节与结果。图查询不为执行和收集授权。
 
 需要版本特有功能时，在工具上用 `version_requirements` 登记非空数组，每项写操作 ID `consumer`、功能 `feature` 和最低版本 `minimum`。例如只有 `verify` 需要 Python 3.11 的 `tomllib` 时，登记 `[{"consumer":"verify","feature":"tomllib","minimum":"3.11.0"}]`。不得与精确版本并用。Routes 把实际使用该工具的操作和原始输出交给 Runner 的 `tool-version-v1`，只选 `build` 时不会套用 `verify` 的要求。离线使用 `retained-tool-v1` 时，调用者从原登记传入 `version_requirements` 并以 `consumers` 数组传入原计划中使用该工具的操作 ID。

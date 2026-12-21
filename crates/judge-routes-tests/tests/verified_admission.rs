@@ -1009,7 +1009,16 @@ fn declared_system_commands_do_not_need_a_machine_digest() {
     let retained = json!([{"location":"/bin/bash","sha256":"original"}]);
     let files = json!([{"path":"bin/check"}]);
     let admits = |program: &str, path: &str, inputs: &serde_json::Value| {
-        tool_origin_matches(root, program, Path::new(path), inputs, &files)
+        tool_origin_matches(
+            root,
+            "tool",
+            program,
+            Path::new(path),
+            "digest",
+            &json!({"schema_version":5,"environment":{"inputs":inputs}}),
+            &json!({}),
+            &files,
+        )
     };
     assert!(admits("bash", "/bin/bash", &json!([])));
     assert!(admits("/bin/bash", "/bin/bash", &json!([])));
@@ -1038,6 +1047,97 @@ fn declared_system_commands_do_not_need_a_machine_digest() {
     assert!(!admits("bash", "/repo/bash", &retained));
     assert!(!admits("bin/check", "/elsewhere/check", &retained));
     assert!(!admits("/bin/bash", "/other/bash", &json!([])));
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn installed_launcher_is_a_tool_member() {
+    use serde_json::json;
+    use std::path::Path;
+
+    let root = Path::new("/repo");
+    let program = ".chrono-harness/bin/cc";
+    let launcher =
+        json!({"id":"launcher","relative_to_tool":"compiler","location":"cc","presence":"present"});
+    let digest = library::sha256(b"abc");
+    let observed =
+        json!({"launcher":{"location":"cc","presence":"present","length":3,"sha256":digest}});
+    let origin = |schema: u64,
+                  id: &str,
+                  command: &str,
+                  path: &Path,
+                  inputs: &serde_json::Value,
+                  files: &serde_json::Value| {
+        library::tool_origin_matches(
+            root,
+            id,
+            command,
+            path,
+            &digest,
+            &json!({"schema_version":schema,"environment":{"inputs":inputs}}),
+            files,
+            &json!([]),
+        )
+    };
+    let path = root.join(program);
+    let members = json!([launcher]);
+    let admits = |inputs: &serde_json::Value, files: &serde_json::Value| {
+        origin(5, "compiler", program, &path, inputs, files)
+    };
+    assert!(admits(&members, &observed));
+    assert!(!origin(4, "compiler", program, &path, &members, &observed));
+    assert!(!origin(5, "other", program, &path, &members, &observed));
+    assert!(!origin(
+        5,
+        "compiler",
+        "cc",
+        &root.join("cc"),
+        &members,
+        &observed
+    ));
+    assert!(!origin(
+        5,
+        "compiler",
+        program,
+        &root.join("cc"),
+        &members,
+        &observed
+    ));
+    assert!(!admits(&json!([launcher, launcher]), &observed));
+    assert!(!admits(&members, &json!({})));
+    for (key, bad) in [
+        ("location", json!("lib/cc")),
+        ("location", json!("backend")),
+        ("location", json!(".chrono-harness/bin/cc")),
+        ("location", json!("../cc")),
+        ("presence", json!("absent")),
+        ("relative_to_tool", json!("other")),
+        ("length", json!(null)),
+        ("sha256", json!(digest)),
+        ("id", json!("other")),
+    ] {
+        let mut changed = members.clone();
+        changed[0][key] = bad;
+        assert!(!admits(&changed, &observed), "{key}");
+    }
+    for (key, bad) in [
+        ("sha256", json!(library::sha256(b"xyz"))),
+        ("location", json!("backend")),
+        ("presence", json!("absent")),
+        ("length", json!(null)),
+        ("sha256", json!(null)),
+    ] {
+        let mut changed = observed.clone();
+        changed["launcher"][key] = bad;
+        assert!(!admits(&members, &changed), "{key}");
+    }
+    let mut both = json!([launcher, {"id":"direct","location":program,"presence":"present"}]);
+    assert!(admits(&both, &observed));
+    both[1]["presence"] = json!("absent");
+    assert!(!admits(&both, &observed));
+    both[1]["presence"] = json!("present");
+    both[1]["sha256"] = json!(null);
+    assert!(!admits(&both, &observed));
 }
 
 #[cfg(not(verus_keep_ghost))]

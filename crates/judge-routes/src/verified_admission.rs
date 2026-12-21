@@ -859,6 +859,14 @@ pub(crate) fn checked_probe<T, E>(tool: T, checked: Result<(), E>) -> (out: Resu
     match checked { Ok(()) => Ok(tool), Err(error) => Err((tool, error)) }
 }
 
+/// Only the observed launcher itself can establish an installed tool's origin.
+pub fn launcher_matches(declared: bool, same_path: bool, present: bool, observed: &str, probe: &str)
+    -> (accepted: bool)
+    ensures accepted == (declared && same_path && present && observed@ == probe@),
+{
+    declared && same_path && present && str::eq(observed, probe)
+}
+
 /// A retained input or a workspace path cannot fall back to system command admission.
 pub fn admit_tool_origin(retained: Option<bool>, candidate: Option<bool>, system: bool)
     -> (registered: bool)
