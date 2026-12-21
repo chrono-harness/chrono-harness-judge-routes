@@ -1,14 +1,14 @@
 //! Read and replay route evidence without executing operations or acquiring tools.
+use std::collections::BTreeMap;
 #[cfg(not(verus_keep_ghost))]
 use verus_builtin_macros::verus;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-use vstd::string::StringExecFns;
 #[cfg(verus_keep_ghost)]
 use vstd::std_specs::btree::btree_map_inv;
+use vstd::string::StringExecFns;
 #[cfg(not(verus_keep_ghost))]
 use vstd::view::DeepView;
-use std::collections::BTreeMap;
 
 #[cfg(verus_keep_ghost)]
 use super::source_plan::valid_object_id;
@@ -143,11 +143,7 @@ use serde::Deserialize;
 #[cfg(not(verus_keep_ghost))]
 use serde_json::{Value, json};
 #[cfg(not(verus_keep_ghost))]
-use std::{
-    collections::BTreeSet,
-    io::Read,
-    path::PathBuf,
-};
+use std::{collections::BTreeSet, io::Read, path::PathBuf};
 
 /// Compare the supplied original receipts against a single validated plan, in plan order.
 #[cfg(not(verus_keep_ghost))]
@@ -461,7 +457,7 @@ pub fn check_plan(input: impl Read) -> Result<Value, String> {
 
 /// Project a retained plan without running tools or equating existing tools with future outputs.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary e4774b7da1d38707f88b151bcd4a7600ce20fa494206ae28d712f15e9ecf114c Supply native path, whitespace and JSON observations to stage_rows, record_stage and stage_coverage and encode concept nodes and edges.
+// verus-boundary 986cdb1b0215d8ae72472a52105a053b8f0f4d65f5d150ed731df262947caf22 Supply native path, whitespace and JSON observations to stage_rows, record_stage and stage_coverage and encode concept nodes and edges.
 pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -517,7 +513,13 @@ pub fn plan_concepts(input: impl Read) -> Result<Value, String> {
     for row in declared {
         let blank = row.stage.trim().is_empty();
         let reserved = row.stage.contains(':');
-        if !record_stage(&mut stages, row.operation.clone(), row.stage, blank, reserved) {
+        if !record_stage(
+            &mut stages,
+            row.operation.clone(),
+            row.stage,
+            blank,
+            reserved,
+        ) {
             return Err(format!(
                 "E_PLAN_BINDING: invalid or duplicate stage for {}",
                 row.operation
