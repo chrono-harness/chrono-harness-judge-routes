@@ -1,4 +1,12 @@
 [
+  {"requirement":"judge-routes/bulk-queries","criterion":"9f915731eaa1fab27fb99305f4fd0236a655f342","kind":"source","path":"crates/judge-routes/src/commands.rs","owner":"judge-routes"},
+  {"requirement":"judge-routes/bulk-queries","criterion":"9f915731eaa1fab27fb99305f4fd0236a655f342","kind":"source","path":"crates/judge-routes/src/main.rs","owner":"judge-routes"},
+  {"requirement":"judge-routes/bulk-queries","criterion":"9f915731eaa1fab27fb99305f4fd0236a655f342","kind":"test","path":"crates/judge-routes-tests/tests/routes.rs","owner":"judge-routes-tests"},
+  {"requirement":"judge-routes/bulk-queries","criterion":"9f915731eaa1fab27fb99305f4fd0236a655f342","kind":"rule","rule":"evidence.program-state","repository":"chrono-harness/chrono-harness-instructions","sha256":"eefe38e1d01b1a7d216ca2df509a30c2caff30e4d43369db4e5040812c0600f0"},
+  {"requirement":"judge-routes/bulk-queries","criterion":"51a310e98915f1dc89250644a14792ee76c72421","kind":"source","path":"crates/judge-routes/src/commands.rs","owner":"judge-routes"},
+  {"requirement":"judge-routes/bulk-queries","criterion":"51a310e98915f1dc89250644a14792ee76c72421","kind":"source","path":"crates/judge-routes/src/main.rs","owner":"judge-routes"},
+  {"requirement":"judge-routes/bulk-queries","criterion":"51a310e98915f1dc89250644a14792ee76c72421","kind":"test","path":"crates/judge-routes-tests/tests/routes.rs","owner":"judge-routes-tests"},
+  {"requirement":"judge-routes/bulk-queries","criterion":"51a310e98915f1dc89250644a14792ee76c72421","kind":"rule","rule":"evidence.failure","repository":"chrono-harness/chrono-harness-instructions","sha256":"92565581a21f091134767ab09a37deeb56336d84f8b98244bed177b0729ec13c"},
   {"requirement":"judge-routes/plan-concepts","criterion":"2071ed436931b6dd788050cf4641fa32bbbc3274","kind":"document","path":"README.md","owner":"host"},
   {"requirement":"judge-routes/plan-concepts","criterion":"2071ed436931b6dd788050cf4641fa32bbbc3274","kind":"host","path":"crates/judge-routes/src/main.rs","owner":"judge-routes"},
   {"requirement":"judge-routes/plan-concepts","criterion":"2071ed436931b6dd788050cf4641fa32bbbc3274","kind":"source","path":"crates/judge-routes/src/plan_query.rs","owner":"judge-routes"},
