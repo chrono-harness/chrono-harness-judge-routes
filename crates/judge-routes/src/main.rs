@@ -189,7 +189,7 @@ fn write_reply(
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 0e4865c6dada23faf653bbef02e38fcf887e308ac19e85347ab201fa4377e88e Bind OS arguments and locked streams to the endpoint selected by command.
+// verus-boundary 636c92ba917bcabff3b69f6f301e7f3daf3af69cfba4a9be591bfa0d044bf609 Bind OS arguments and locked streams to the endpoint selected by command.
 fn main() -> std::process::ExitCode {
     use chrono_judge_routes::plan_query;
     let mut args = std::env::args_os().skip(1);
@@ -215,7 +215,7 @@ fn main() -> std::process::ExitCode {
     };
     let input = std::io::stdin().lock();
     let output = std::io::stdout().lock();
-    let result = match query {
+    let run = |input: &mut dyn std::io::Read, output: &mut dyn std::io::Write| match query {
         Query::GlobalSelection => {
             chrono_judge_routes::selection::select_from_registries(input, output)
         }
@@ -254,6 +254,17 @@ fn main() -> std::process::ExitCode {
         Query::UnitDeclarations => write_reply(plan_query::unit_declarations(input), output),
         Query::CollectionPlan => write_reply(plan_query::collection_plan(input), output),
     };
+    let result =
+        chrono_bulk::Receiver::from_env(name, chrono_bulk::MAX_BYTES, chrono_bulk::MAX_BYTES)
+            .and_then(|peer| match peer {
+                None => run(&mut { input }, &mut { output }),
+                Some(peer) => {
+                    let request = peer.read(input)?;
+                    let mut response = Vec::new();
+                    run(&mut request.as_slice(), &mut response)?;
+                    peer.write(output, &response)
+                }
+            });
     report_result(result)
 }
 

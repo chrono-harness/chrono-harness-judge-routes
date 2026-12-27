@@ -113,7 +113,7 @@ pub struct Request {
     runner: Value,
 }
 #[cfg(not(verus_keep_ghost))]
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CommandSpec {
     pub program: String,

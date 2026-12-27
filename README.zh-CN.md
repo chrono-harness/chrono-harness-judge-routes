@@ -4,6 +4,8 @@
 
 将测试义务解析为已登记的方法与工具。
 
+Routes 查询接收原始 JSON 或协商文件。每次转发到 Registration、Runner 或 FILEMAP 都使用独立回执。 请求和响应各自按编码后的长度选择通道。达到 64 MiB 或超出更小的管道预算时，使用调用方通过 `CHRONO_BULK_V1` 指定的私有目录。解码前核对操作、长度、文件身份与 SHA-256。进程成功后才接受响应文件，保留业务检查，失败时不重跑命令。
+
 ## 检查已安装的工具
 
 按[使用说明](.chrono-harness/USAGE.zh-CN.md)安装后，在根目录运行 `mise exec -- chrono-judge-routes --version`，核对命令名和版本。在本仓的 GitHub Releases 选择平台二进制及同标签的 SHA256SUMS，校验后即可安装或切换版本。

@@ -4,6 +4,8 @@
 
 Routes resolves test obligations to registered methods and tools. It builds plans for Projects and checks the receipts consumers return. The read-only graph query shows which operations wait for others.
 
+Route queries accept raw JSON or a negotiated file. Each nested Registration, Runner or FILEMAP request gets its own exchange. Both directions select the file channel independently at 64 MiB or above a smaller pipe budget. The caller supplies a private directory in `CHRONO_BULK_V1`. Check the operation, length, file identity and SHA-256 before decoding. Only a successful process can return a file. Keep existing validation and never rerun a failed command to switch channels.
+
 ## Start with the installed tool
 
 Follow [setup](.chrono-harness/USAGE.md) at the repository root, then run `mise exec -- chrono-judge-routes --version`. Expect the installed command name and version. For manual installation or a version change, verify the platform binary against SHA256SUMS from the same [release](https://github.com/chrono-harness/chrono-harness-judge-routes/releases).
