@@ -34,6 +34,57 @@ use std::{collections::BTreeMap, fs, os::unix::fs::symlink};
 #[cfg(test)]
 const TOOL: &str = env!("CARGO_BIN_EXE_chrono-judge-routes-test-tool");
 
+#[test]
+fn scoped_query_preserves_plan_bytes_across_both_directions_and_rejects_a_tail() {
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let operation = "scoped-operations-v1";
+    let query = json!({"graph":{"selected":["t"],"plans":{"t":{"operations":["op"],
+        "timeout_seconds":10,"output_limit_bytes":4096}},"methods":{"op":[{
+        "owner":"script:p","operation":"op","tool":"fixture","argv":["x".repeat(1024)]}]},
+        "execute":{"t":"op"}}});
+    let input = serde_json::to_vec(&query).unwrap();
+    let expected = chrono_judge_routes::plan_query::scoped_operations(&input[..]).unwrap();
+    let expected = serde_json::to_vec(&expected).unwrap();
+    for (send, receive, invalid) in [(4096, 80, false), (80, 4096, false), (80, 80, true)] {
+        let link =
+            chrono_bulk::Exchange::new(operation, &input, send, receive, 4096, 4096).unwrap();
+        let mut env = BTreeMap::new();
+        link.configure(&mut env);
+        let mut child = Command::new(std::env::var_os("CHRONO_TEST_ROUTES").unwrap())
+            .arg(operation)
+            .env_clear()
+            .envs(env)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut writer = child.stdin.take().unwrap();
+        writer.write_all(link.input(&input)).unwrap();
+        if invalid {
+            writer.write_all(b"x").unwrap();
+        }
+        drop(writer);
+        let out = child.wait_with_output().unwrap();
+        if invalid {
+            assert_eq!(out.status.code(), Some(2));
+            assert!(out.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("bulk"));
+        } else {
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert_eq!(out.stdout.len(), expected.len().min(receive as usize));
+            assert_eq!(link.finish(out.stdout).unwrap(), expected);
+        }
+    }
+}
+
 // Only registration interprets project definitions. Supply its public response
 // at the command boundary and assert both original documents reach it.
 #[cfg(test)]

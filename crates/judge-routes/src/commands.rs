@@ -62,13 +62,20 @@ pub fn runner_program() -> std::path::PathBuf {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary b578674509a843abfcc87ee46a5a76b14332afc29be6f375c7d816cb9fae4589 Child process pipes and writer join supply both outcomes to runner_response.
+// verus-boundary 34d1716c4ee57ef2fae323ffc9c102edb21464450f902ef6f600aa465cb0efca Child process pipes and writer join supply both outcomes to runner_response.
 fn call(
     root: Option<&Path>,
     operation: &str,
+    exchange: Option<&chrono_bulk::Exchange>,
     send: impl FnOnce(std::process::ChildStdin) -> Result<(), String> + Send,
 ) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new(runner_program());
+    cmd.env_remove(chrono_bulk::ENV);
+    if let Some(exchange) = exchange {
+        let mut environment = std::collections::BTreeMap::new();
+        exchange.configure(&mut environment);
+        cmd.envs(environment);
+    }
     if let Some(root) = root {
         cmd.current_dir(root);
     }
@@ -106,15 +113,34 @@ fn call(
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 1ddc4da0a5d2d46b63be82757db6b412f873dde57dca9ce44f4facee471cd7a2 Serialize the runner request to its child stdin with serde_json.
+// verus-boundary cdb99ff8dff23ae8a20bcd0a59e1269277394620fa37ceaad8190e1df129578d Serialize the runner request to its child stdin with serde_json.
 pub(crate) fn query(operation: &str, input: &Value) -> Result<Vec<u8>, String> {
-    call(None, operation, |stdin| {
+    if matches!(
+        operation,
+        "installed-query-v1" | "source-coverage-v1" | "compiler-output-v1"
+    ) {
+        let bytes = serde_json::to_vec(input).map_err(|e| e.to_string())?;
+        let exchange = chrono_bulk::Exchange::new(
+            operation,
+            &bytes,
+            67_108_864,
+            67_108_864,
+            chrono_bulk::MAX_BYTES,
+            chrono_bulk::MAX_BYTES,
+        )?;
+        let wire = exchange.input(&bytes);
+        let result = call(None, operation, Some(&exchange), |mut stdin| {
+            stdin.write_all(wire).map_err(|e| e.to_string())
+        })?;
+        return exchange.finish(result);
+    }
+    call(None, operation, None, |stdin| {
         serde_json::to_writer(stdin, input).map_err(|e| e.to_string())
     })
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 8fed2825bd6d4db6bf82d702a4d93165e1ded3cc9e5c6c45a77d24e0ca8e1c02 Frame child IO and deserialize the header before valid_stream_lengths and slice splitting.
+// verus-boundary f9c58eda0e30261033ad41b01ad0d61c817005ffbb707587f9605efbbc27d9ba Frame child IO and deserialize the header before valid_stream_lengths and slice splitting.
 pub(crate) fn run(
     root: &Path,
     command: &CommandSpec,
@@ -126,8 +152,19 @@ pub(crate) fn run(
         stdout_length: usize,
         stderr_length: usize,
     }
-    let output = call(Some(root), "run-command-v1", |mut stdin| {
-        serde_json::to_writer(&mut stdin, command).map_err(|e| e.to_string())?;
+    let exchange = chrono_bulk::Exchange::new(
+        "impact-summary",
+        input,
+        67_108_864,
+        command.output_limit_bytes as u64,
+        chrono_bulk::MAX_BYTES,
+        chrono_bulk::MAX_BYTES,
+    )?;
+    let mut header = command.clone();
+    exchange.configure(&mut header.env);
+    let input = exchange.input(input);
+    let output = call(Some(root), "run-command-v1", None, |mut stdin| {
+        serde_json::to_writer(&mut stdin, &header).map_err(|e| e.to_string())?;
         stdin
             .write_all(b"\n")
             .and_then(|_| stdin.write_all(input))
@@ -148,5 +185,10 @@ pub(crate) fn run(
         return Err("E_PROCESS: invalid stream lengths".into());
     }
     let (stdout, stderr) = data.split_at(lengths.stdout_length);
-    Ok((lengths.exit_code, stdout.to_vec(), stderr.to_vec()))
+    let stdout = if lengths.exit_code == 0 {
+        exchange.finish(stdout.to_vec())?
+    } else {
+        stdout.to_vec()
+    };
+    Ok((lengths.exit_code, stdout, stderr.to_vec()))
 }
