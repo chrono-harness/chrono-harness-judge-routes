@@ -112,6 +112,19 @@
   ],
   "deliveries": [
     {
+      "requirement": "judge-routes/bulk-queries",
+      "tag": "v0.2.2",
+      "change": "added",
+      "state": "ready",
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/issues/254",
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/pull/255",
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/actions/runs/52093501337",
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/pull/258",
+        "https://github.com/chrono-harness/chrono-harness-judge-routes/actions/runs/52096473552"
+      ]
+    },
+    {
       "requirement": "judge-routes/plan-concepts",
       "tag": "v0.1.16",
       "change": "added",
